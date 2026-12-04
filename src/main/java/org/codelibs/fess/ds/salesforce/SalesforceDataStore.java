@@ -307,7 +307,7 @@ public class SalesforceDataStore extends AbstractDataStore {
             callback.store(localParams, dataMap);
             crawlerStatsHelper.record(statsKey, StatsAction.FINISHED);
         } catch (final CrawlingAccessException e) {
-            logger.warn("Crawling Access Exception at : {}", dataMap, e);
+            logger.warn("Crawling Access Exception at : {}", url, e);
 
             Throwable target = e;
             if (target instanceof final MultipleCrawlingAccessException ex) {
@@ -329,7 +329,7 @@ public class SalesforceDataStore extends AbstractDataStore {
             failureUrlService.store(dataConfig, errorName, url, target);
             crawlerStatsHelper.record(statsKey, StatsAction.ACCESS_EXCEPTION);
         } catch (final Throwable t) {
-            logger.warn("Crawling Access Exception at : {}", dataMap, t);
+            logger.warn("Crawling Access Exception at : {}", url, t);
             final FailureUrlService failureUrlService = ComponentUtil.getComponent(FailureUrlService.class);
             failureUrlService.store(dataConfig, t.getClass().getCanonicalName(), url, t);
             crawlerStatsHelper.record(statsKey, StatsAction.EXCEPTION);
