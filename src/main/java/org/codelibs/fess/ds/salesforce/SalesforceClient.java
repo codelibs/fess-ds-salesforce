@@ -482,7 +482,6 @@ public class SalesforceClient implements Closeable {
                 config.setProxy(proxy);
             }
             if (logger.isDebugEnabled()) {
-                logger.info("Session Id : {}", config.getSessionId());
                 logger.info("Rest Endpoint : {}", config.getRestEndpoint());
             }
 
