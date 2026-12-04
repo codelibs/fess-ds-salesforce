@@ -17,6 +17,7 @@ package org.codelibs.fess.ds.salesforce;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -283,7 +284,12 @@ public class SalesforceDataStore extends AbstractDataStore {
             crawlerStatsHelper.record(statsKey, StatsAction.PREPARED);
 
             if (logger.isDebugEnabled()) {
-                logger.debug("resultMap: {}", resultMap);
+                // the parameters of the data store, which resultMap starts from, hold the credentials
+                final Map<String, Object> loggedMap = new LinkedHashMap<>(resultMap);
+                loggedMap.keySet()
+                        .removeAll(List.of(SalesforceClient.PASS_PARAM, SalesforceClient.SECURITY_TOKEN_PARAM,
+                                SalesforceClient.PRIVATE_KEY_PARAM, SalesforceClient.CLIENT_SECRET_PARAM));
+                logger.debug("resultMap: {}", loggedMap);
             }
 
             final String scriptType = getScriptType(paramMap);
