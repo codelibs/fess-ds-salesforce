@@ -20,17 +20,22 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.lang.reflect.Field;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPairGenerator;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Handler;
@@ -41,6 +46,7 @@ import java.util.logging.Logger;
 import org.codelibs.curl.CurlRequest;
 import org.codelibs.fess.ds.salesforce.SalesforceClient.ConnectionProvider;
 import org.codelibs.fess.ds.salesforce.api.TokenResponse;
+import org.codelibs.fess.ds.salesforce.util.BulkUtil;
 import org.codelibs.fess.entity.DataStoreParams;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -322,5 +328,172 @@ public class TokenRequestTest {
 
         assertTrue(e.getMessage().contains("auth_type"), e.getMessage());
         assertTrue(e.getMessage().contains("invalid"), e.getMessage());
+    }
+
+    // ---- a token response without the connection data is reported, not used ----
+
+    @Test
+    void passwordFlowReportsResponseWithoutAccessTokenAndInstanceUrl() {
+        responseBody = "{}";
+
+        final SalesforceDataStoreException e = connectionFailure(baseUrl());
+
+        assertTrue(e.getMessage().contains("access_token"), e.getMessage());
+        assertTrue(e.getMessage().contains("instance_url"), e.getMessage());
+        assertTrue(e.getMessage().contains("base_url"), e.getMessage());
+        assertFalse(stackTrace(e).contains("null/services"), stackTrace(e));
+        assertNoSecrets(everythingLogged(e));
+    }
+
+    @Test
+    void responseWithoutInstanceUrlDoesNotEchoTheAccessToken() {
+        responseBody = "{\"access_token\":\"IssuedTokenValue5\",\"id\":\"i\"}";
+
+        final SalesforceDataStoreException e = connectionFailure(baseUrl());
+
+        assertTrue(e.getMessage().contains("instance_url"), e.getMessage());
+        assertFalse(e.getMessage().contains("access_token"), e.getMessage());
+        assertFalse(stackTrace(e).contains("IssuedTokenValue5"), stackTrace(e));
+    }
+
+    @Test
+    void tokenFlowReportsResponseWithoutInstanceUrl() throws Exception {
+        responseBody = "{\"access_token\":\"IssuedTokenValue5\"}";
+
+        final SalesforceDataStoreException e =
+                assertThrows(SalesforceDataStoreException.class, () -> new ConnectionProvider(tokenParams(baseUrl())));
+
+        assertTrue(e.getMessage().contains("instance_url"), e.getMessage());
+        assertFalse(stackTrace(e).contains("IssuedTokenValue5"), stackTrace(e));
+    }
+
+    @Test
+    void tokenFlowKeepsErrorAndDescription() throws Exception {
+        responseStatus = 400;
+        responseBody = "{\"error\":\"invalid_grant\",\"error_description\":\"user hasn't approved this consumer\"}";
+
+        final SalesforceDataStoreException e =
+                assertThrows(SalesforceDataStoreException.class, () -> new ConnectionProvider(tokenParams(baseUrl())));
+
+        assertTrue(e.getMessage().contains("invalid_grant"), e.getMessage());
+        assertTrue(e.getMessage().contains("approved this consumer"), e.getMessage());
+    }
+
+    @Test
+    void tokenFlowReportsStatusOfUnreadableResponse() throws Exception {
+        responseStatus = 503;
+        responseContentType = "text/html";
+        responseBody = "<html>unavailable</html>";
+
+        final SalesforceDataStoreException e =
+                assertThrows(SalesforceDataStoreException.class, () -> new ConnectionProvider(tokenParams(baseUrl())));
+
+        assertTrue(stackTrace(e).contains("HTTP status: 503"), stackTrace(e));
+    }
+
+    // ---- timeouts ----
+
+    @Test
+    void silentTokenEndpointEndsWithReadTimeout() throws IOException {
+        // the connection is accepted by the backlog but nothing is ever answered
+        try (ServerSocket s = new ServerSocket(0, 10, InetAddress.getLoopbackAddress())) {
+            final DataStoreParams params = passwordParams("http://127.0.0.1:" + s.getLocalPort());
+            params.put("read_timeout", "500");
+
+            final SalesforceDataStoreException e = assertTimeoutPreemptively(Duration.ofSeconds(20),
+                    () -> assertThrows(SalesforceDataStoreException.class, () -> new ConnectionProvider(params)));
+
+            assertTrue(stackTrace(e).contains("SocketTimeoutException: Read timed out"), stackTrace(e));
+            assertNoSecrets(everythingLogged(e));
+        }
+    }
+
+    @Test
+    void silentTokenEndpointEndsWithReadTimeoutInTokenFlow() throws Exception {
+        try (ServerSocket s = new ServerSocket(0, 10, InetAddress.getLoopbackAddress())) {
+            final DataStoreParams params = tokenParams("http://127.0.0.1:" + s.getLocalPort());
+            params.put("read_timeout", "500");
+
+            final SalesforceDataStoreException e = assertTimeoutPreemptively(Duration.ofSeconds(20),
+                    () -> assertThrows(SalesforceDataStoreException.class, () -> new ConnectionProvider(params)));
+
+            assertTrue(stackTrace(e).contains("SocketTimeoutException: Read timed out"), stackTrace(e));
+        }
+    }
+
+    @Test
+    void silentBulkEndpointEndsWithReadTimeout() throws IOException {
+        try (ServerSocket s = new ServerSocket(0, 10, InetAddress.getLoopbackAddress())) {
+            responseBody = "{\"access_token\":\"tok\",\"instance_url\":\"http://127.0.0.1:" + s.getLocalPort() + "\",\"id\":\"i\"}";
+            final DataStoreParams params = passwordParams(baseUrl());
+            params.put("read_timeout", "500");
+            final ConnectionProvider provider = new ConnectionProvider(params);
+
+            final SalesforceDataStoreException e =
+                    assertTimeoutPreemptively(Duration.ofSeconds(20), () -> assertThrows(SalesforceDataStoreException.class,
+                            () -> BulkUtil.createJob(provider.getBulkConnection(), "Account")));
+
+            assertTrue(stackTrace(e).contains("Read timed out"), stackTrace(e));
+        }
+    }
+
+    @Test
+    void defaultTimeoutsApplyToSoapAndBulkConnections() {
+        responseBody = "{\"access_token\":\"tok\",\"instance_url\":\"https://x.example.com\",\"id\":\"i\"}";
+
+        final ConnectionProvider provider = new ConnectionProvider(passwordParams(baseUrl()));
+
+        assertEquals(20000, provider.getPartnerConnection().getConfig().getConnectionTimeout());
+        // no read timeout unless set: a timed out request would drop documents that a slow one returns
+        assertEquals(0, provider.getPartnerConnection().getConfig().getReadTimeout());
+        assertEquals(20000, provider.getBulkConnection().getConfig().getConnectionTimeout());
+        assertEquals(0, provider.getBulkConnection().getConfig().getReadTimeout());
+        final CurlRequest request = provider.createTokenRequest("grant_type", "password");
+        assertEquals(20000, timeoutOf(request, "connectTimeout"));
+        assertEquals(0, timeoutOf(request, "readTimeout"));
+    }
+
+    @Test
+    void timeoutParametersAreApplied() {
+        responseBody = "{\"access_token\":\"tok\",\"instance_url\":\"https://x.example.com\",\"id\":\"i\"}";
+        final DataStoreParams params = passwordParams(baseUrl());
+        params.put("connection_timeout", "1234");
+        params.put("read_timeout", "5678");
+
+        final ConnectionProvider provider = new ConnectionProvider(params);
+
+        assertEquals(1234, provider.getBulkConnection().getConfig().getConnectionTimeout());
+        assertEquals(5678, provider.getBulkConnection().getConfig().getReadTimeout());
+        assertEquals(5678, timeoutOf(provider.createTokenRequest("grant_type", "password"), "readTimeout"));
+    }
+
+    @Test
+    void invalidTimeoutParameterIsReported() {
+        for (final String value : new String[] { "10s", "-1" }) {
+            final DataStoreParams params = passwordParams(baseUrl());
+            params.put("read_timeout", value);
+
+            final SalesforceDataStoreException e = assertThrows(SalesforceDataStoreException.class, () -> new ConnectionProvider(params));
+
+            assertTrue(e.getMessage().contains("read_timeout"), e.getMessage());
+        }
+    }
+
+    private DataStoreParams tokenParams(final String baseUrl) throws Exception {
+        final KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        final DataStoreParams params = params(baseUrl, "oauth_token");
+        params.put("private_key", Base64.getEncoder().encodeToString(generator.generateKeyPair().getPrivate().getEncoded()));
+        return params;
+    }
+
+    private static int timeoutOf(final CurlRequest request, final String name) {
+        try {
+            final Field field = CurlRequest.class.getDeclaredField(name);
+            field.setAccessible(true);
+            return field.getInt(request);
+        } catch (final ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

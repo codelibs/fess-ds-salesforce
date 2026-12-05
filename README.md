@@ -40,6 +40,8 @@ FessObj.contents=name,body
 | *private_key* | Private key (required for `oauth_token` only) |
 | *client_secret* | Consumer secret (required for `oauth_password` only) |
 | *security_token* | Security token (required for `oauth_password` only) |
+| *connection_timeout* | Connection timeout in milliseconds of each request to Salesforce (default: `20000`, `0`: no timeout) |
+| *read_timeout* | Read timeout in milliseconds of each request to Salesforce (default: `0`, no timeout). A timed out request skips that object or aborts the crawl. Documents not crawled again in that run are deleted as stale unless they have an expiry date. |
 | *custom* | Names of the Custom Objects that you created on the Salesforce (split by `,`). |
 | *${object_name}.title* | Field names of the Custom Objects that correspond to titles of documents |
 | *${object_name}.content* | Field names of the Custom Objects that correspond to contents of documents |
