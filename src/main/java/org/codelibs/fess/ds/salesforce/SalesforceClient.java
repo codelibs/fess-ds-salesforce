@@ -26,6 +26,7 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
@@ -119,6 +120,15 @@ public class SalesforceClient implements Closeable {
     protected static final String PROXY_HOST_PARAM = "proxy_host";
     /** Parameter key for the proxy port. */
     protected static final String PROXY_PORT_PARAM = "proxy_port";
+    /** Parameter key for the connection timeout in milliseconds. */
+    protected static final String CONNECTION_TIMEOUT_PARAM = "connection_timeout";
+    /** Parameter key for the read timeout in milliseconds. */
+    protected static final String READ_TIMEOUT_PARAM = "read_timeout";
+
+    /** Default connection timeout in milliseconds. */
+    protected static final int DEFAULT_CONNECTION_TIMEOUT = 20000;
+    /** Default read timeout in milliseconds. */
+    protected static final int DEFAULT_READ_TIMEOUT = 60000;
 
     // values for parameters
     /** Value for OAuth token-based authentication. */
@@ -313,6 +323,10 @@ public class SalesforceClient implements Closeable {
         protected final Long refreshInterval;
         /** The proxy for the connection. */
         protected Proxy proxy;
+        /** The connection timeout in milliseconds; 0 means no timeout. */
+        protected final int connectionTimeout;
+        /** The read timeout in milliseconds; 0 means no timeout. */
+        protected final int readTimeout;
         /** The Partner API connection. */
         protected PartnerConnection partnerConnection;
         /** The Bulk API connection. */
@@ -347,6 +361,9 @@ public class SalesforceClient implements Closeable {
                 }
             }
 
+            connectionTimeout = getTimeout(paramMap, CONNECTION_TIMEOUT_PARAM, DEFAULT_CONNECTION_TIMEOUT);
+            readTimeout = getTimeout(paramMap, READ_TIMEOUT_PARAM, DEFAULT_READ_TIMEOUT);
+
             refreshInterval = Long.parseLong(paramMap.getAsString(REFRESH_TOKEN_INTERVAL_PARAM, DEFAULT_REFRESH_TOKEN_INTERVAL));
             partnerConnection = getConnection();
             try {
@@ -354,6 +371,30 @@ public class SalesforceClient implements Closeable {
             } catch (final AsyncApiException e) {
                 throw new SalesforceDataStoreException("Failed to create bulk connection.", e);
             }
+        }
+
+        /**
+         * Returns a timeout parameter in milliseconds.
+         *
+         * @param paramMap The data store parameters.
+         * @param key The parameter name.
+         * @param defaultValue The value used when the parameter is not set.
+         * @return The timeout; 0 means no timeout.
+         */
+        private static int getTimeout(final DataStoreParams paramMap, final String key, final int defaultValue) {
+            final String value = paramMap.getAsString(key);
+            if (StringUtil.isBlank(value)) {
+                return defaultValue;
+            }
+            try {
+                final int timeout = Integer.parseInt(value.trim());
+                if (timeout >= 0) {
+                    return timeout;
+                }
+            } catch (final NumberFormatException e) {
+                throw new SalesforceDataStoreException("parameter '" + key + "' invalid.", e);
+            }
+            throw new SalesforceDataStoreException("parameter '" + key + "' invalid.");
         }
 
         @Override
@@ -446,7 +487,7 @@ public class SalesforceClient implements Closeable {
          */
         protected PartnerConnection getConnectionByToken() throws ConnectionException {
             final TokenResponse response = getTokenResponseByToken();
-            if (response.getAccessToken() == null) {
+            if (response.getAccessToken() == null && response.getError() != null) {
                 throw new SalesforceDataStoreException(
                         "Failed to get access token : " + "[" + response.getError() + " : " + response.getErrorDescription() + "]");
             }
@@ -478,6 +519,8 @@ public class SalesforceClient implements Closeable {
             config.setSessionId(connection.getConfig().getSessionId());
             config.setRestEndpoint(
                     connection.getConfig().getServiceEndpoint().replaceFirst("/services.*", "/services/async/" + API_VERSION));
+            config.setConnectionTimeout(connectionTimeout);
+            config.setReadTimeout(readTimeout);
             if (proxy != null) {
                 config.setProxy(proxy);
             }
@@ -493,9 +536,13 @@ public class SalesforceClient implements Closeable {
          *
          * @param response The token response.
          * @return The created ConnectorConfig.
+         * @throws SalesforceDataStoreException If the response has no access token or no instance URL.
          */
         protected ConnectorConfig createConnectorConfig(final TokenResponse response) {
+            checkTokenResponse(response);
             final ConnectorConfig config = new ConnectorConfig();
+            config.setConnectionTimeout(connectionTimeout);
+            config.setReadTimeout(readTimeout);
             config.setSessionId(response.getAccessToken());
             config.setAuthEndpoint(response.getInstanceUrl() + "/services/Soap/u/" + API_VERSION);
             config.setServiceEndpoint(response.getInstanceUrl() + "/services/Soap/u/" + API_VERSION + "/" + response.getId());
@@ -507,6 +554,27 @@ public class SalesforceClient implements Closeable {
                 logger.info("Service Endpoint : {}", config.getServiceEndpoint());
             }
             return config;
+        }
+
+        /**
+         * Checks that a token response has what is needed to connect. Only the names of the missing fields are reported:
+         * the response may carry a token.
+         *
+         * @param response The token response.
+         * @throws SalesforceDataStoreException If the response has no access token or no instance URL.
+         */
+        private void checkTokenResponse(final TokenResponse response) {
+            final List<String> missing = new ArrayList<>();
+            if (StringUtil.isBlank(response.getAccessToken())) {
+                missing.add("access_token");
+            }
+            if (StringUtil.isBlank(response.getInstanceUrl())) {
+                missing.add("instance_url");
+            }
+            if (!missing.isEmpty()) {
+                throw new SalesforceDataStoreException("The token response has no " + String.join(" and no ", missing) + ". Check that "
+                        + BASE_URL_PARAM + " is a Salesforce login URL.");
+            }
         }
 
         /**
@@ -528,6 +596,7 @@ public class SalesforceClient implements Closeable {
                         .append(URLEncoder.encode(keyValues[i + 1], StandardCharsets.UTF_8));
             }
             return Curl.post(baseUrl + "/services/oauth2/token")
+                    .timeout(connectionTimeout, readTimeout)
                     .header("Content-Type", "application/x-www-form-urlencoded")
                     .body(new ByteArrayInputStream(form.toString().getBytes(StandardCharsets.UTF_8)));
         }
@@ -546,7 +615,12 @@ public class SalesforceClient implements Closeable {
                     request.proxy(proxy);
                 }
                 final CurlResponse response = request.execute();
-                return parseTokenResponse(response.getContentAsStream());
+                try {
+                    return parseTokenResponse(response.getContentAsStream());
+                } catch (final SalesforceDataStoreException e) {
+                    throw new SalesforceDataStoreException("Failed to parse token response. HTTP status: " + response.getHttpStatusCode(),
+                            e);
+                }
             } catch (final Exception e) {
                 throw new SalesforceDataStoreException("Failed to get token response .", e);
             }
