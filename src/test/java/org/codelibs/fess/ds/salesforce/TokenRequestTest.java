@@ -444,12 +444,13 @@ public class TokenRequestTest {
         final ConnectionProvider provider = new ConnectionProvider(passwordParams(baseUrl()));
 
         assertEquals(20000, provider.getPartnerConnection().getConfig().getConnectionTimeout());
-        assertEquals(60000, provider.getPartnerConnection().getConfig().getReadTimeout());
+        // no read timeout unless set: a timed out request would drop documents that a slow one returns
+        assertEquals(0, provider.getPartnerConnection().getConfig().getReadTimeout());
         assertEquals(20000, provider.getBulkConnection().getConfig().getConnectionTimeout());
-        assertEquals(60000, provider.getBulkConnection().getConfig().getReadTimeout());
+        assertEquals(0, provider.getBulkConnection().getConfig().getReadTimeout());
         final CurlRequest request = provider.createTokenRequest("grant_type", "password");
         assertEquals(20000, timeoutOf(request, "connectTimeout"));
-        assertEquals(60000, timeoutOf(request, "readTimeout"));
+        assertEquals(0, timeoutOf(request, "readTimeout"));
     }
 
     @Test
@@ -457,12 +458,13 @@ public class TokenRequestTest {
         responseBody = "{\"access_token\":\"tok\",\"instance_url\":\"https://x.example.com\",\"id\":\"i\"}";
         final DataStoreParams params = passwordParams(baseUrl());
         params.put("connection_timeout", "1234");
-        params.put("read_timeout", "0");
+        params.put("read_timeout", "5678");
 
         final ConnectionProvider provider = new ConnectionProvider(params);
 
         assertEquals(1234, provider.getBulkConnection().getConfig().getConnectionTimeout());
-        assertEquals(0, provider.getBulkConnection().getConfig().getReadTimeout());
+        assertEquals(5678, provider.getBulkConnection().getConfig().getReadTimeout());
+        assertEquals(5678, timeoutOf(provider.createTokenRequest("grant_type", "password"), "readTimeout"));
     }
 
     @Test

@@ -127,8 +127,11 @@ public class SalesforceClient implements Closeable {
 
     /** Default connection timeout in milliseconds. */
     protected static final int DEFAULT_CONNECTION_TIMEOUT = 20000;
-    /** Default read timeout in milliseconds. */
-    protected static final int DEFAULT_READ_TIMEOUT = 60000;
+    /**
+     * Default read timeout: none. A timed out request skips an object or aborts the crawl, and documents not crawled again
+     * are deleted as stale unless they have an expiry date. A slow response is therefore waited for unless a timeout is set.
+     */
+    protected static final int DEFAULT_READ_TIMEOUT = 0;
 
     // values for parameters
     /** Value for OAuth token-based authentication. */
