@@ -6,13 +6,18 @@ Salesforce Data Store for Fess
 
 Salesforce Data Store is an extension for Fess Data Store Crawling.
 
-## Download
+## Installation
 
-See [Maven Repository](https://repo1.maven.org/maven2/org/codelibs/fess/fess-ds-salesforce/).
+Install it from the Fess admin UI, under System > Plugin, or place the jar
+manually:
 
-## Installation 
-
-See [Plugin](https://fess.codelibs.org/13.3/admin/plugin-guide.html) of Administration guide.
+1. Download `fess-ds-salesforce-X.X.X.jar` from the
+   [CodeLibs repository](https://maven.codelibs.org/release/org/codelibs/fess/fess-ds-salesforce/)
+   (15.7.0 and earlier are on
+   [Maven Central](https://repo1.maven.org/maven2/org/codelibs/fess/fess-ds-salesforce/)).
+2. Copy it to `$FESS_HOME/app/WEB-INF/plugin` (`/usr/share/fess/app/WEB-INF/plugin`
+   for a package install).
+3. Restart Fess.
 
 ## Getting Started
 
