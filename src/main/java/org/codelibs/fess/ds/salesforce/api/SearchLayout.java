@@ -127,6 +127,10 @@ public class SearchLayout {
         fields.add(getId());
         fields.add(getCreated());
         fields.add(getLastModified());
+        // SOQL field names are not case-sensitive, so a title already listed in another case is not added again
+        if (title != null && !title.isBlank() && fields.stream().noneMatch(title::equalsIgnoreCase)) {
+            fields.add(title);
+        }
         return fields.stream().distinct().collect(Collectors.toList());
     }
 
