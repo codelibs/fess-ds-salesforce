@@ -129,8 +129,9 @@ public class SearchLayoutTest extends UnitDsTestCase {
         List<String> fields = layout.fields();
 
         // Assert
-        // Should only contain standard fields
-        assertEquals(3, fields.size());
+        // Should only contain the title and the standard fields
+        assertEquals(4, fields.size());
+        assertTrue(fields.contains("Name"));
         assertTrue(fields.contains("Id"));
         assertTrue(fields.contains("CreatedDate"));
         assertTrue(fields.contains("LastModifiedDate"));
@@ -149,5 +150,25 @@ public class SearchLayoutTest extends UnitDsTestCase {
         assertTrue(fields.contains("Id"));
         assertTrue(fields.contains("CreatedDate"));
         assertTrue(fields.contains("LastModifiedDate"));
+    }
+
+    @Test
+    public void test_fields_selectsTitleWhichIsNotInContents() {
+        SearchLayout layout = new SearchLayout("Subject", Arrays.asList("Body"), null, null);
+
+        assertTrue(layout.fields().contains("Subject"));
+    }
+
+    @Test
+    public void test_fields_doesNotRepeatTitleInAnotherCase() {
+        SearchLayout layout = new SearchLayout("Name", Arrays.asList("name"), null, null);
+
+        assertEquals(1L, layout.fields().stream().filter(f -> f.equalsIgnoreCase("name")).count());
+    }
+
+    @Test
+    public void test_fields_withoutTitle() {
+        assertEquals(3, new SearchLayout(null, null, null, null).fields().size());
+        assertEquals(3, new SearchLayout("", null, null, null).fields().size());
     }
 }

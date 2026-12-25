@@ -287,7 +287,7 @@ public class SalesforceClient implements Closeable {
      * @return The search layout.
      */
     protected SearchLayout getSearchLayout(final String type) {
-        final String title = paramMap.getAsString(type + "." + TITLE_PARAM, type);
+        final String title = paramMap.getAsString(type + "." + TITLE_PARAM);
         final List<String> contents = paramMap.get(type + "." + CONTENTS_PARAM) instanceof final String s
                 ? split(s, ",").get(stream -> stream.map(String::trim).filter(StringUtil::isNotBlank).collect(Collectors.toList()))
                 : emptyList();

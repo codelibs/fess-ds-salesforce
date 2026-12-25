@@ -16,6 +16,7 @@
 package org.codelibs.fess.ds.salesforce;
 
 import org.junit.jupiter.api.Test;
+import org.objenesis.ObjenesisStd;
 import org.junit.jupiter.api.TestInfo;
 
 import static org.codelibs.fess.ds.salesforce.SalesforceClient.API_VERSION;
@@ -28,6 +29,7 @@ import static org.codelibs.fess.ds.salesforce.SalesforceClient.convertSnakeToCam
 import static org.codelibs.fess.ds.salesforce.SalesforceClient.parseTokenResponse;
 
 import java.io.ByteArrayInputStream;
+import java.lang.reflect.Field;
 import java.nio.charset.Charset;
 
 import org.apache.logging.log4j.LogManager;
@@ -193,4 +195,17 @@ public class SalesforceClientTest extends UnitDsTestCase {
         assertEquals("CollaborationGroup", convertSnakeToCamel("COLLABORATION_GROUP"));
     }
 
+    @Test
+    public void test_getSearchLayout_customObjectTitleIsSelectedOnlyWhenSet() throws Exception {
+        final SalesforceClient target = new ObjenesisStd().newInstance(SalesforceClient.class);
+        final Field field = SalesforceClient.class.getDeclaredField("paramMap");
+        field.setAccessible(true);
+        field.set(target, paramMap);
+
+        // the type name is not a field of the object, so it must not be queried
+        assertFalse(target.getSearchLayout("FessObj").fields().contains("FessObj"));
+
+        paramMap.put("FessObj.title", "Subject__c");
+        assertTrue(target.getSearchLayout("FessObj").fields().contains("Subject__c"));
+    }
 }
