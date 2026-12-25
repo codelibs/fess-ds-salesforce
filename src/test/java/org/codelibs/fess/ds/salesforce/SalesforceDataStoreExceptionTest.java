@@ -15,6 +15,7 @@
  */
 package org.codelibs.fess.ds.salesforce;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 
 import org.codelibs.fess.ds.salesforce.UnitDsTestCase;
@@ -31,6 +32,7 @@ public class SalesforceDataStoreExceptionTest extends UnitDsTestCase {
         return true;
     }
 
+    @Test
     public void test_constructor_withMessage() {
         // Arrange
         String message = "Test error message";
@@ -43,6 +45,7 @@ public class SalesforceDataStoreExceptionTest extends UnitDsTestCase {
         assertNull(exception.getCause());
     }
 
+    @Test
     public void test_constructor_withMessageAndCause() {
         // Arrange
         String message = "Test error message";
@@ -56,6 +59,7 @@ public class SalesforceDataStoreExceptionTest extends UnitDsTestCase {
         assertEquals(cause, exception.getCause());
     }
 
+    @Test
     public void test_constructor_withCause() {
         // Arrange
         Throwable cause = new RuntimeException("Root cause");
@@ -68,6 +72,7 @@ public class SalesforceDataStoreExceptionTest extends UnitDsTestCase {
         assertTrue(exception.getMessage().contains("RuntimeException"));
     }
 
+    @Test
     public void test_throw_withMessage() {
         // Arrange
         String message = "Failed to connect";
@@ -80,6 +85,7 @@ public class SalesforceDataStoreExceptionTest extends UnitDsTestCase {
         }
     }
 
+    @Test
     public void test_throw_withMessageAndCause() {
         // Arrange
         String message = "Failed to authenticate";
@@ -95,6 +101,7 @@ public class SalesforceDataStoreExceptionTest extends UnitDsTestCase {
         }
     }
 
+    @Test
     public void test_throw_withCause() {
         // Arrange
         Throwable cause = new NullPointerException("Null parameter");
@@ -108,6 +115,7 @@ public class SalesforceDataStoreExceptionTest extends UnitDsTestCase {
         }
     }
 
+    @Test
     public void test_serialization() {
         // Arrange
         String message = "Serialization test";

@@ -15,6 +15,7 @@
  */
 package org.codelibs.fess.ds.salesforce.util;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 
 import java.util.Arrays;
@@ -38,6 +39,7 @@ public class BulkUtilTest extends UnitDsTestCase {
         return true;
     }
 
+    @Test
     public void test_createQuery_withMultipleFields() {
         // Arrange
         String objectType = "Account";
@@ -50,6 +52,7 @@ public class BulkUtilTest extends UnitDsTestCase {
         assertEquals("SELECT Id,Name,Description FROM Account", query);
     }
 
+    @Test
     public void test_createQuery_withSingleField() {
         // Arrange
         String objectType = "Contact";
@@ -62,6 +65,7 @@ public class BulkUtilTest extends UnitDsTestCase {
         assertEquals("SELECT Email FROM Contact", query);
     }
 
+    @Test
     public void test_createQuery_withManyFields() {
         // Arrange
         String objectType = "Opportunity";
@@ -74,6 +78,7 @@ public class BulkUtilTest extends UnitDsTestCase {
         assertEquals("SELECT Id,Name,Amount,CloseDate,StageName,AccountId FROM Opportunity", query);
     }
 
+    @Test
     public void test_createQuery_withEmptyFields() {
         // Arrange
         String objectType = "Lead";
@@ -86,6 +91,7 @@ public class BulkUtilTest extends UnitDsTestCase {
         assertEquals("SELECT  FROM Lead", query);
     }
 
+    @Test
     public void test_createQuery_verifyFormat() {
         // Arrange
         String objectType = "Case";
@@ -103,6 +109,7 @@ public class BulkUtilTest extends UnitDsTestCase {
         assertTrue(query.contains("Status"));
     }
 
+    @Test
     public void test_utilityClass_constructor() {
         // Verify that the utility class constructor throws IllegalStateException
         try {

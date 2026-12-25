@@ -40,16 +40,17 @@ FessObj.contents=name,body
 | --- | --- |
 | *base_url* | URL of the Salesforce server (eg: `https://test.salesforce.com`) |
 | *username* | Username |
-| *auth_type* | `oauth_token` or `oauth_password` (if you choose `oauth_password`, you have to set `client_secret` and `security_token`) |
+| *auth_type* | `oauth_token` or `oauth_password` (if you choose `oauth_password`, you have to set `password`, `client_secret` and `security_token`) |
 | *client_id* | Consumer key |
 | *private_key* | Private key (required for `oauth_token` only) |
+| *password* | Password (required for `oauth_password` only) |
 | *client_secret* | Consumer secret (required for `oauth_password` only) |
 | *security_token* | Security token (required for `oauth_password` only) |
 | *connection_timeout* | Connection timeout in milliseconds of each request to Salesforce (default: `20000`, `0`: no timeout) |
 | *read_timeout* | Read timeout in milliseconds of each request to Salesforce (default: `0`, no timeout). A timed out request skips that object or aborts the crawl. Documents not crawled again in that run are deleted as stale unless they have an expiry date. |
 | *custom* | Names of the Custom Objects that you created on the Salesforce (split by `,`). |
 | *${object_name}.title* | Field names of the Custom Objects that correspond to titles of documents |
-| *${object_name}.content* | Field names of the Custom Objects that correspond to contents of documents |
+| *${object_name}.contents* | Field names of the Custom Objects that correspond to contents of documents |
 
 ### Scripts
 

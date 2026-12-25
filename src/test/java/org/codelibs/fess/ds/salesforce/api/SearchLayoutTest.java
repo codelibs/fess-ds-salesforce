@@ -15,6 +15,7 @@
  */
 package org.codelibs.fess.ds.salesforce.api;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 
 import java.util.Arrays;
@@ -34,6 +35,7 @@ public class SearchLayoutTest extends UnitDsTestCase {
         return true;
     }
 
+    @Test
     public void test_constructor_withAllParameters() {
         // Arrange
         String title = "Name";
@@ -51,6 +53,7 @@ public class SearchLayoutTest extends UnitDsTestCase {
         assertEquals(thumbnail, layout.getThumbnail());
     }
 
+    @Test
     public void test_constructor_withNullDescriptions() {
         // Arrange
         String title = "Name";
@@ -68,6 +71,7 @@ public class SearchLayoutTest extends UnitDsTestCase {
         assertEquals(thumbnail, layout.getThumbnail());
     }
 
+    @Test
     public void test_getStandardFields() {
         // Arrange
         SearchLayout layout = new SearchLayout();
@@ -78,6 +82,7 @@ public class SearchLayoutTest extends UnitDsTestCase {
         assertEquals("LastModifiedDate", layout.getLastModified());
     }
 
+    @Test
     public void test_fields_withAllFields() {
         // Arrange
         List<String> contents = Arrays.asList("Description", "Notes");
@@ -99,6 +104,7 @@ public class SearchLayoutTest extends UnitDsTestCase {
         assertTrue(fields.contains("LastModifiedDate"));
     }
 
+    @Test
     public void test_fields_withDuplicates() {
         // Arrange
         List<String> contents = Arrays.asList("Description", "Notes");
@@ -111,9 +117,10 @@ public class SearchLayoutTest extends UnitDsTestCase {
         // Assert
         // Should contain only distinct values
         long descriptionCount = fields.stream().filter(f -> f.equals("Description")).count();
-        assertEquals(1, descriptionCount);
+        assertEquals(1L, descriptionCount);
     }
 
+    @Test
     public void test_fields_withNullValues() {
         // Arrange
         SearchLayout layout = new SearchLayout("Name", null, null, null);
@@ -129,6 +136,7 @@ public class SearchLayoutTest extends UnitDsTestCase {
         assertTrue(fields.contains("LastModifiedDate"));
     }
 
+    @Test
     public void test_fields_withEmptyLists() {
         // Arrange
         SearchLayout layout = new SearchLayout("Name", Arrays.asList(), Arrays.asList(), "");
