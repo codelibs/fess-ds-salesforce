@@ -1,0 +1,6 @@
+title="[" + object.type + "] " + object.title
+digest=object.description
+content=object.content
+created=object.created
+timestamp=object.last_modified
+url=object.url

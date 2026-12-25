@@ -1,0 +1,4 @@
+auth_type=oauth_token
+username=
+client_id=
+private_key=
