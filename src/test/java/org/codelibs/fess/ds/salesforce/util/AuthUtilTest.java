@@ -15,6 +15,7 @@
  */
 package org.codelibs.fess.ds.salesforce.util;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 
 import org.apache.logging.log4j.LogManager;
@@ -38,6 +39,7 @@ public class AuthUtilTest extends UnitDsTestCase {
     // Note: Tests requiring valid cryptographic keys are integration tests
     // and should be run with actual credentials in an integration test environment
 
+    @Test
     public void test_getPrivateKey_withInvalidPem() {
         // Arrange
         String invalidPem = "invalid_key_format";
@@ -52,6 +54,7 @@ public class AuthUtilTest extends UnitDsTestCase {
         }
     }
 
+    @Test
     public void test_createJWT_withInvalidPrivateKey() {
         // Arrange
         String username = "test@example.com";
@@ -70,6 +73,7 @@ public class AuthUtilTest extends UnitDsTestCase {
         }
     }
 
+    @Test
     public void test_utilityClass_constructor() {
         // Verify that the utility class constructor throws IllegalStateException
         try {

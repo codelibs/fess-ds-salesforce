@@ -15,6 +15,7 @@
  */
 package org.codelibs.fess.ds.salesforce;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 
 import static org.codelibs.fess.ds.salesforce.SalesforceClient.API_VERSION;
@@ -90,6 +91,7 @@ public class SalesforceClientTest extends UnitDsTestCase {
         assertEquals(asset.getLayout().getContents(), layout.getContents());
     }
 
+    @Test
     public void testConnectionProvider() {
         try {
             connectionProvider = new ConnectionProvider(paramMap);
@@ -176,6 +178,7 @@ public class SalesforceClientTest extends UnitDsTestCase {
         }
     }
 
+    @Test
     public void test_ParseTokenResponse() {
         String json = "{ \"id\":\"https://login.salesforce.com/id/00Dx0000000BV7z/testId\",\n"
                 + "\"issued_at\":\"1278448384422\",\"instance_url\":\"https://testInstance.salesforce.com/\",\n"
@@ -184,6 +187,7 @@ public class SalesforceClientTest extends UnitDsTestCase {
         assertEquals("test_token", response.getAccessToken());
     }
 
+    @Test
     public void test_convertSnakeToCamel() {
         assertEquals("DandBCompany", convertSnakeToCamel("DAND_B_COMPANY"));
         assertEquals("CollaborationGroup", convertSnakeToCamel("COLLABORATION_GROUP"));

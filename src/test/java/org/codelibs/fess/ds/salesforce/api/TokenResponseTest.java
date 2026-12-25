@@ -15,6 +15,7 @@
  */
 package org.codelibs.fess.ds.salesforce.api;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 
 import java.io.ByteArrayInputStream;
@@ -46,6 +47,7 @@ public class TokenResponseTest extends UnitDsTestCase {
         mapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     }
 
+    @Test
     public void test_deserialize_successResponse() throws IOException {
         // Arrange
         String json = "{" + "\"access_token\":\"test_access_token\"," + "\"instance_url\":\"https://test.salesforce.com\","
@@ -63,6 +65,7 @@ public class TokenResponseTest extends UnitDsTestCase {
         assertNull(response.getErrorDescription());
     }
 
+    @Test
     public void test_deserialize_errorResponse() throws IOException {
         // Arrange
         String json = "{" + "\"error\":\"invalid_grant\"," + "\"error_description\":\"authentication failure\"" + "}";
@@ -79,6 +82,7 @@ public class TokenResponseTest extends UnitDsTestCase {
         assertEquals("authentication failure", response.getErrorDescription());
     }
 
+    @Test
     public void test_deserialize_withUnknownProperties() throws IOException {
         // Arrange
         String json = "{" + "\"access_token\":\"test_token\"," + "\"instance_url\":\"https://test.salesforce.com\"," + "\"id\":\"test_id\","
@@ -94,6 +98,7 @@ public class TokenResponseTest extends UnitDsTestCase {
         assertEquals("Bearer", response.getTokenType());
     }
 
+    @Test
     public void test_toString_successResponse() {
         // Arrange
         String json = "{" + "\"access_token\":\"test_token\"," + "\"instance_url\":\"https://test.salesforce.com\"," + "\"id\":\"test_id\","
@@ -116,6 +121,7 @@ public class TokenResponseTest extends UnitDsTestCase {
         assertTrue(result.contains("Bearer"));
     }
 
+    @Test
     public void test_toString_errorResponse() {
         // Arrange
         String json = "{" + "\"error\":\"invalid_grant\"," + "\"error_description\":\"authentication failure\"" + "}";
@@ -135,6 +141,7 @@ public class TokenResponseTest extends UnitDsTestCase {
         assertTrue(result.contains("authentication failure"));
     }
 
+    @Test
     public void test_deserialize_snakeCaseConversion() throws IOException {
         // Arrange - testing snake_case to camelCase conversion
         String json = "{" + "\"access_token\":\"token_value\"," + "\"instance_url\":\"url_value\"," + "\"token_type\":\"type_value\","
@@ -150,6 +157,7 @@ public class TokenResponseTest extends UnitDsTestCase {
         assertEquals("desc_value", response.getErrorDescription());
     }
 
+    @Test
     public void test_deserialize_emptyJson() throws IOException {
         // Arrange
         String json = "{}";

@@ -15,6 +15,7 @@
  */
 package org.codelibs.fess.ds.salesforce;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 
 import java.util.HashMap;
@@ -64,6 +65,7 @@ public class SalesforceDataStoreTest extends UnitDsTestCase {
         super.tearDown(testInfo);
     }
 
+    @Test
     public void test_getName() {
         // Act
         String name = dataStore.getName();
@@ -72,6 +74,7 @@ public class SalesforceDataStoreTest extends UnitDsTestCase {
         assertEquals("SalesforceDataStore", name);
     }
 
+    @Test
     public void test_isIgnoreError_withTrue() {
         // Arrange
         DataStoreParams paramMap = new DataStoreParams();
@@ -84,6 +87,7 @@ public class SalesforceDataStoreTest extends UnitDsTestCase {
         assertTrue(result);
     }
 
+    @Test
     public void test_isIgnoreError_withFalse() {
         // Arrange
         DataStoreParams paramMap = new DataStoreParams();
@@ -96,6 +100,7 @@ public class SalesforceDataStoreTest extends UnitDsTestCase {
         assertFalse(result);
     }
 
+    @Test
     public void test_isIgnoreError_withDefaultValue() {
         // Arrange
         DataStoreParams paramMap = new DataStoreParams();
@@ -108,6 +113,7 @@ public class SalesforceDataStoreTest extends UnitDsTestCase {
         assertTrue(result); // Default is true
     }
 
+    @Test
     public void test_newFixedThreadPool_withSingleThread() {
         // Act
         java.util.concurrent.ExecutorService executor = dataStore.newFixedThreadPool(1);
@@ -120,6 +126,7 @@ public class SalesforceDataStoreTest extends UnitDsTestCase {
         executor.shutdown();
     }
 
+    @Test
     public void test_newFixedThreadPool_withMultipleThreads() {
         // Act
         java.util.concurrent.ExecutorService executor = dataStore.newFixedThreadPool(5);
@@ -132,6 +139,7 @@ public class SalesforceDataStoreTest extends UnitDsTestCase {
         executor.shutdown();
     }
 
+    @Test
     public void test_createClient() {
         // Arrange
         DataStoreParams paramMap = new DataStoreParams();
