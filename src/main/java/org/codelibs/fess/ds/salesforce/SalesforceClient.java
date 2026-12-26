@@ -29,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -185,10 +186,14 @@ public class SalesforceClient implements Closeable {
      * @param consumer The consumer to accept the retrieved {@link SearchData}.
      * @param ignoreError If true, errors during processing will be ignored.
      * @param errorHandler Receives the object name and the cause each time records of an object could not be read.
+     * @param alive Returns false once the crawl is asked to stop; no more objects are read then.
      */
     public void getStandardObjects(final Consumer<SearchData> consumer, final boolean ignoreError,
-            final BiConsumer<String, Throwable> errorHandler) {
+            final BiConsumer<String, Throwable> errorHandler, final BooleanSupplier alive) {
         for (final StandardObject so : StandardObject.values()) {
+            if (!alive.getAsBoolean()) {
+                return;
+            }
             getObjects(convertSnakeToCamel(so.name()), getSearchLayout(so), consumer, ignoreError, errorHandler);
         }
     }
@@ -209,15 +214,19 @@ public class SalesforceClient implements Closeable {
      * @param consumer The consumer to accept the retrieved {@link SearchData}.
      * @param ignoreError If true, errors during processing will be ignored.
      * @param errorHandler Receives the object name and the cause each time records of an object could not be read.
+     * @param alive Returns false once the crawl is asked to stop; no more objects are read then.
      */
     public void getCustomObjects(final Consumer<SearchData> consumer, final boolean ignoreError,
-            final BiConsumer<String, Throwable> errorHandler) {
+            final BiConsumer<String, Throwable> errorHandler, final BooleanSupplier alive) {
         if (paramMap.get(CUSTOM_PARAM) == null) {
             return;
         }
         final String[] customObjects = split(paramMap.getAsString(CUSTOM_PARAM), ",")
                 .get(stream -> stream.map(String::trim).filter(StringUtil::isNotBlank).toArray(n -> new String[n]));
         for (final String co : customObjects) {
+            if (!alive.getAsBoolean()) {
+                return;
+            }
             getObjects(co, getSearchLayout(co), consumer, ignoreError, errorHandler);
         }
     }

@@ -220,10 +220,12 @@ public class SalesforceDataStore extends AbstractDataStore {
             final Map<String, Object> defaultDataMap, final ExecutorService executorService, final SalesforceClient client,
             final BiConsumer<String, Throwable> errorHandler) {
         final boolean ignoreError = (Boolean) configMap.get(IGNORE_ERROR);
-        client.getStandardObjects(
-                data -> executorService.execute(
-                        () -> processSearchData(dataConfig, callback, configMap, paramMap, scriptMap, defaultDataMap, data, client)),
-                ignoreError, errorHandler);
+        client.getStandardObjects(data -> {
+            if (alive) {
+                executorService.execute(
+                        () -> processSearchData(dataConfig, callback, configMap, paramMap, scriptMap, defaultDataMap, data, client));
+            }
+        }, ignoreError, errorHandler, () -> alive);
     }
 
     /**
@@ -243,10 +245,12 @@ public class SalesforceDataStore extends AbstractDataStore {
             final DataStoreParams paramMap, final Map<String, String> scriptMap, final Map<String, Object> defaultDataMap,
             final ExecutorService executorService, final SalesforceClient client, final BiConsumer<String, Throwable> errorHandler) {
         final boolean ignoreError = (Boolean) configMap.get(IGNORE_ERROR);
-        client.getCustomObjects(
-                data -> executorService.execute(
-                        () -> processSearchData(dataConfig, callback, configMap, paramMap, scriptMap, defaultDataMap, data, client)),
-                ignoreError, errorHandler);
+        client.getCustomObjects(data -> {
+            if (alive) {
+                executorService.execute(
+                        () -> processSearchData(dataConfig, callback, configMap, paramMap, scriptMap, defaultDataMap, data, client));
+            }
+        }, ignoreError, errorHandler, () -> alive);
     }
 
     /**
