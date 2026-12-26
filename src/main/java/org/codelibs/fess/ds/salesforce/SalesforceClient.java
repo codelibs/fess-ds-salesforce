@@ -28,6 +28,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -128,8 +129,8 @@ public class SalesforceClient implements Closeable {
     /** Default connection timeout in milliseconds. */
     protected static final int DEFAULT_CONNECTION_TIMEOUT = 20000;
     /**
-     * Default read timeout: none. A timed out request skips an object or aborts the crawl, and documents not crawled again
-     * are deleted as stale unless they have an expiry date. A slow response is therefore waited for unless a timeout is set.
+     * Default read timeout: none. A timed out request skips an object or aborts the crawl, and either way the crawl fails. A
+     * slow response is therefore waited for unless a timeout is set.
      */
     protected static final int DEFAULT_READ_TIMEOUT = 0;
 
@@ -183,32 +184,12 @@ public class SalesforceClient implements Closeable {
      *
      * @param consumer The consumer to accept the retrieved {@link SearchData}.
      * @param ignoreError If true, errors during processing will be ignored.
+     * @param errorHandler Receives the object name and the cause each time records of an object could not be read.
      */
-    public void getStandardObjects(final Consumer<SearchData> consumer, final boolean ignoreError) {
+    public void getStandardObjects(final Consumer<SearchData> consumer, final boolean ignoreError,
+            final BiConsumer<String, Throwable> errorHandler) {
         for (final StandardObject so : StandardObject.values()) {
-            final String soName = convertSnakeToCamel(so.name());
-            final BulkConnection bulk = connectionProvider.getBulkConnection();
-            final JobInfo job = BulkUtil.createJob(bulk, soName);
-            final SearchLayout layout = getSearchLayout(so);
-            final String query = BulkUtil.createQuery(soName, layout.fields());
-            final BatchInfo batch = BulkUtil.createBatch(bulk, job, query);
-
-            BulkUtil.getQueryResultStream(bulk, job, batch, ignoreError).forEach(stream -> {
-                try (stream) {
-                    mapper.readTree(stream).forEach(a -> {
-                        final SearchData data = new SearchData(soName, a, layout);
-                        consumer.accept(data);
-                    });
-                } catch (final IOException e) {
-                    logger.warn("Failed to deserialize the JSON content.", e);
-                }
-            });
-
-            try {
-                bulk.closeJob(job.getId());
-            } catch (final AsyncApiException e) {
-                logger.warn("Failed to close the job : {}. {}", job.getId(), e);
-            }
+            getObjects(convertSnakeToCamel(so.name()), getSearchLayout(so), consumer, ignoreError, errorHandler);
         }
     }
 
@@ -227,37 +208,43 @@ public class SalesforceClient implements Closeable {
      *
      * @param consumer The consumer to accept the retrieved {@link SearchData}.
      * @param ignoreError If true, errors during processing will be ignored.
+     * @param errorHandler Receives the object name and the cause each time records of an object could not be read.
      */
-    public void getCustomObjects(final Consumer<SearchData> consumer, final boolean ignoreError) {
+    public void getCustomObjects(final Consumer<SearchData> consumer, final boolean ignoreError,
+            final BiConsumer<String, Throwable> errorHandler) {
         if (paramMap.get(CUSTOM_PARAM) == null) {
             return;
         }
         final String[] customObjects = split(paramMap.getAsString(CUSTOM_PARAM), ",")
                 .get(stream -> stream.map(String::trim).filter(StringUtil::isNotBlank).toArray(n -> new String[n]));
         for (final String co : customObjects) {
+            getObjects(co, getSearchLayout(co), consumer, ignoreError, errorHandler);
+        }
+    }
 
-            final BulkConnection bulk = connectionProvider.getBulkConnection();
-            final JobInfo job = BulkUtil.createJob(bulk, co);
-            final SearchLayout layout = getSearchLayout(co);
-            final String query = BulkUtil.createQuery(co, layout.fields());
-            final BatchInfo batch = BulkUtil.createBatch(bulk, job, query);
+    private void getObjects(final String objectType, final SearchLayout layout, final Consumer<SearchData> consumer,
+            final boolean ignoreError, final BiConsumer<String, Throwable> errorHandler) {
+        final BulkConnection bulk = connectionProvider.getBulkConnection();
+        final JobInfo job = BulkUtil.createJob(bulk, objectType);
+        final String query = BulkUtil.createQuery(objectType, layout.fields());
+        final BatchInfo batch = BulkUtil.createBatch(bulk, job, query);
 
-            BulkUtil.getQueryResultStream(bulk, job, batch, ignoreError).forEach(stream -> {
-                try (stream) {
-                    mapper.readTree(stream).forEach(a -> {
-                        final SearchData data = new SearchData(co, a, layout);
-                        consumer.accept(data);
-                    });
-                } catch (final IOException e) {
-                    logger.warn("Failed to deserialize the JSON content.", e);
-                }
-            });
-
-            try {
-                bulk.closeJob(job.getId());
-            } catch (final AsyncApiException e) {
-                logger.warn("Failed to close the job : {}. {}", job.getId(), e);
+        BulkUtil.getQueryResultStream(bulk, job, batch, ignoreError, e -> errorHandler.accept(objectType, e)).forEach(stream -> {
+            try (stream) {
+                mapper.readTree(stream).forEach(a -> {
+                    final SearchData data = new SearchData(objectType, a, layout);
+                    consumer.accept(data);
+                });
+            } catch (final IOException e) {
+                logger.warn("Failed to deserialize the JSON content.", e);
+                errorHandler.accept(objectType, e);
             }
+        });
+
+        try {
+            bulk.closeJob(job.getId());
+        } catch (final AsyncApiException e) {
+            logger.warn("Failed to close the job : {}. {}", job.getId(), e);
         }
     }
 
