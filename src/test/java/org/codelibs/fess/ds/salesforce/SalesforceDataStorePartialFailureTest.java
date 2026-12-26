@@ -122,6 +122,17 @@ public class SalesforceDataStorePartialFailureTest extends UnitDsTestCase {
         assertEquals(List.of(), indexed);
     }
 
+    @Test
+    public void test_storeData_stop_startsNoMoreObjects() throws Exception {
+        final FakeBulkConnection bulk = new FakeBulkConnection();
+        bulk.stopOnResult = true;
+
+        crawl(bulk, new DataStoreParams());
+
+        assertEquals(List.of(SalesforceClient.convertSnakeToCamel(StandardObject.values()[0].name())), bulk.createdJobs);
+        assertEquals("the records read after the stop must not be indexed", List.of(), indexed);
+    }
+
     private void crawl(final FakeBulkConnection bulk, final DataStoreParams paramMap) {
         paramMap.put("custom", "Custom__c");
         paramMap.put("Custom__c.title", "Name");
@@ -143,6 +154,7 @@ public class SalesforceDataStorePartialFailureTest extends UnitDsTestCase {
                 return null;
             }
         };
+        bulk.stop = store::stop;
         store.storeData(new DataConfig(), new IndexUpdateCallback() {
             @Override
             public void store(final DataStoreParams params, final Map<String, Object> dataMap) {
@@ -193,6 +205,9 @@ public class SalesforceDataStorePartialFailureTest extends UnitDsTestCase {
         String failedBatch;
         String unreachableBatch;
         String brokenResult;
+        boolean stopOnResult;
+        Runnable stop;
+        final List<String> createdJobs = new ArrayList<>();
 
         private final Map<String, String> queries = new HashMap<>();
 
@@ -209,6 +224,7 @@ public class SalesforceDataStorePartialFailureTest extends UnitDsTestCase {
 
         @Override
         public JobInfo createJob(final JobInfo job) {
+            createdJobs.add(job.getObject());
             final JobInfo result = new JobInfo();
             result.setId(job.getObject());
             result.setObject(job.getObject());
@@ -247,6 +263,9 @@ public class SalesforceDataStorePartialFailureTest extends UnitDsTestCase {
 
         @Override
         public InputStream getQueryResultStream(final String jobId, final String batchId, final String resultId) {
+            if (stopOnResult) {
+                stop.run();
+            }
             final String query = queries.get(jobId);
             final String record = Stream.of(query.substring("SELECT ".length(), query.indexOf(" FROM ")).split(","))
                     .distinct()
