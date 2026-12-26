@@ -1,0 +1,264 @@
+/*
+ * Copyright 2012-2025 CodeLibs Project and the Others.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+ * either express or implied. See the License for the specific language
+ * governing permissions and limitations under the License.
+ */
+package org.codelibs.fess.ds.salesforce;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import org.codelibs.fess.app.service.FailureUrlService;
+import org.codelibs.fess.crawler.filter.UrlFilter;
+import org.codelibs.fess.ds.callback.IndexUpdateCallback;
+import org.codelibs.fess.ds.salesforce.api.sobject.StandardObject;
+import org.codelibs.fess.entity.DataStoreParams;
+import org.codelibs.fess.exception.DataStoreException;
+import org.codelibs.fess.helper.CrawlerStatsHelper;
+import org.codelibs.fess.helper.SystemHelper;
+import org.codelibs.fess.opensearch.config.exentity.CrawlingConfig;
+import org.codelibs.fess.opensearch.config.exentity.DataConfig;
+import org.codelibs.fess.opensearch.config.exentity.FailureUrl;
+import org.codelibs.fess.util.ComponentUtil;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
+import org.objenesis.ObjenesisStd;
+
+import com.sforce.async.AsyncApiException;
+import com.sforce.async.AsyncExceptionCode;
+import com.sforce.async.BatchInfo;
+import com.sforce.async.BatchStateEnum;
+import com.sforce.async.BulkConnection;
+import com.sforce.async.ContentType;
+import com.sforce.async.JobInfo;
+import com.sforce.async.QueryResultList;
+import com.sforce.ws.ConnectorConfig;
+
+/**
+ * An object that cannot be read must cost that object only, and must still make the crawl fail so that
+ * Fess keeps the documents of the previous crawls. The whole data store runs against a fake Bulk API.
+ */
+public class SalesforceDataStorePartialFailureTest extends UnitDsTestCase {
+
+    private final List<String> failureUrls = new ArrayList<>();
+
+    private final List<String> indexed = new CopyOnWriteArrayList<>();
+
+    @Override
+    protected String prepareConfigFile() {
+        return "test_app.xml";
+    }
+
+    @Override
+    protected boolean isSuppressTestCaseTransaction() {
+        return true;
+    }
+
+    @Override
+    public void setUp(final TestInfo testInfo) throws Exception {
+        super.setUp(testInfo);
+        ComponentUtil.register(new SystemHelper(), "systemHelper");
+        final CrawlerStatsHelper crawlerStatsHelper = new CrawlerStatsHelper();
+        crawlerStatsHelper.init();
+        ComponentUtil.register(crawlerStatsHelper, "crawlerStatsHelper");
+        ComponentUtil.register(new FailureUrlService() {
+            @Override
+            public FailureUrl store(final CrawlingConfig crawlingConfig, final String errorName, final String url, final Throwable e) {
+                failureUrls.add(url);
+                return null;
+            }
+        }, FailureUrlService.class.getCanonicalName());
+    }
+
+    @Test
+    public void test_storeData_unreadableObjects_othersAreIndexedAndTheCrawlFails() throws Exception {
+        final FakeBulkConnection bulk = new FakeBulkConnection();
+        bulk.failedBatch = "Account";
+        bulk.unreachableBatch = "Case";
+        bulk.brokenResult = "Contact";
+
+        assertThrows(DataStoreException.class, () -> crawl(bulk, new DataStoreParams()));
+
+        final List<String> expected = Stream
+                .concat(Stream.of(StandardObject.values()).map(so -> SalesforceClient.convertSnakeToCamel(so.name())),
+                        Stream.of("Custom__c"))
+                .filter(name -> !List.of("Account", "Case", "Contact").contains(name))
+                .collect(Collectors.toList());
+        assertEquals(expected, indexed);
+        assertEquals(List.of("SalesforceDataStore:Case", "SalesforceDataStore:Account", "SalesforceDataStore:Contact"), failureUrls);
+    }
+
+    @Test
+    public void test_storeData_failedBatchWithoutIgnoreError_stopsAtOnce() throws Exception {
+        final FakeBulkConnection bulk = new FakeBulkConnection();
+        bulk.failedBatch = SalesforceClient.convertSnakeToCamel(StandardObject.values()[0].name());
+        final DataStoreParams paramMap = new DataStoreParams();
+        paramMap.put("ignore_error", "false");
+
+        assertThrows(DataStoreException.class, () -> crawl(bulk, paramMap));
+
+        assertEquals(List.of(), indexed);
+    }
+
+    private void crawl(final FakeBulkConnection bulk, final DataStoreParams paramMap) {
+        paramMap.put("custom", "Custom__c");
+        paramMap.put("Custom__c.title", "Name");
+        paramMap.put("Custom__c.contents", "Name");
+        final SalesforceDataStore store = new SalesforceDataStore() {
+            @Override
+            public String getName() {
+                // the simple name of an anonymous class is empty
+                return "SalesforceDataStore";
+            }
+
+            @Override
+            protected SalesforceClient createClient(final DataStoreParams params) {
+                return newClient(params, bulk);
+            }
+
+            @Override
+            protected UrlFilter getUrlFilter(final DataStoreParams params) {
+                return null;
+            }
+        };
+        store.storeData(new DataConfig(), new IndexUpdateCallback() {
+            @Override
+            public void store(final DataStoreParams params, final Map<String, Object> dataMap) {
+                indexed.add((String) ((Map<?, ?>) dataMap.get("title")).get("type"));
+            }
+
+            @Override
+            public long getDocumentSize() {
+                return 0;
+            }
+
+            @Override
+            public long getExecuteTime() {
+                return 0;
+            }
+
+            @Override
+            public void commit() {
+                // do nothing
+            }
+        }, paramMap, Map.of("title", "object"), new HashMap<>());
+    }
+
+    private static SalesforceClient newClient(final DataStoreParams paramMap, final BulkConnection bulk) {
+        // The constructors connect to Salesforce.
+        final ObjenesisStd objenesis = new ObjenesisStd();
+        final SalesforceClient.ConnectionProvider provider = objenesis.newInstance(SalesforceClient.ConnectionProvider.class);
+        final SalesforceClient client = objenesis.newInstance(SalesforceClient.class);
+        set(SalesforceClient.ConnectionProvider.class, provider, "bulkConnection", bulk);
+        set(SalesforceClient.class, client, "connectionProvider", provider);
+        set(SalesforceClient.class, client, "paramMap", paramMap);
+        set(SalesforceClient.class, client, "instanceUrl", "https://example.my.salesforce.com");
+        return client;
+    }
+
+    private static void set(final Class<?> clazz, final Object target, final String name, final Object value) {
+        try {
+            final Field field = clazz.getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(target, value);
+        } catch (final ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** A Bulk API which returns one record per object; job, batch and result IDs are the object name. */
+    private static class FakeBulkConnection extends BulkConnection {
+        String failedBatch;
+        String unreachableBatch;
+        String brokenResult;
+
+        private final Map<String, String> queries = new HashMap<>();
+
+        FakeBulkConnection() throws AsyncApiException {
+            super(config());
+        }
+
+        private static ConnectorConfig config() {
+            final ConnectorConfig config = new ConnectorConfig();
+            config.setSessionId("session");
+            config.setRestEndpoint("https://example.my.salesforce.com/services/async/46.0");
+            return config;
+        }
+
+        @Override
+        public JobInfo createJob(final JobInfo job) {
+            final JobInfo result = new JobInfo();
+            result.setId(job.getObject());
+            result.setObject(job.getObject());
+            return result;
+        }
+
+        @Override
+        public BatchInfo createBatchFromStream(final JobInfo job, final InputStream input) {
+            try {
+                queries.put(job.getId(), new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            } catch (final IOException e) {
+                throw new IllegalStateException(e);
+            }
+            final BatchInfo batch = new BatchInfo();
+            batch.setId(job.getId());
+            return batch;
+        }
+
+        @Override
+        public BatchInfo getBatchInfo(final String jobId, final String batchId, final ContentType contentType) throws AsyncApiException {
+            if (batchId.equals(unreachableBatch)) {
+                throw new AsyncApiException("Read timed out", AsyncExceptionCode.ClientInputError);
+            }
+            final BatchInfo batch = new BatchInfo();
+            batch.setId(batchId);
+            batch.setState(batchId.equals(failedBatch) ? BatchStateEnum.Failed : BatchStateEnum.Completed);
+            return batch;
+        }
+
+        @Override
+        public QueryResultList getQueryResultList(final String jobId, final String batchId, final ContentType contentType) {
+            final QueryResultList list = new QueryResultList();
+            list.setResult(new String[] { batchId });
+            return list;
+        }
+
+        @Override
+        public InputStream getQueryResultStream(final String jobId, final String batchId, final String resultId) {
+            final String query = queries.get(jobId);
+            final String record = Stream.of(query.substring("SELECT ".length(), query.indexOf(" FROM ")).split(","))
+                    .distinct()
+                    .map(field -> "\"" + field + "\":\"1\"")
+                    .collect(Collectors.joining(",", "{", "}"));
+            final String json = jobId.equals(brokenResult) ? "[{" : "[" + record + "]";
+            return new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8));
+        }
+
+        @Override
+        public JobInfo closeJob(final String jobId) {
+            return new JobInfo();
+        }
+    }
+}

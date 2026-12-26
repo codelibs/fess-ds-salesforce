@@ -26,6 +26,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import org.apache.logging.log4j.LogManager;
@@ -115,10 +116,11 @@ public class BulkUtil {
      * @param job The parent {@link JobInfo}.
      * @param batch The {@link BatchInfo} to retrieve results from.
      * @param ignoreError If true, ignores errors and returns an empty list.
+     * @param onIgnoredError Receives the cause of an ignored error, as the results of this batch are lost.
      * @return A list of {@link InputStream}s containing the query results.
      */
     public static List<InputStream> getQueryResultStream(final BulkConnection connection, final JobInfo job, final BatchInfo batch,
-            final boolean ignoreError) {
+            final boolean ignoreError, final Consumer<Throwable> onIgnoredError) {
         final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
         final CompletableFuture<String[]> future = new CompletableFuture<>();
         executor.scheduleAtFixedRate(() -> {
@@ -131,8 +133,8 @@ public class BulkUtil {
                     break;
                 }
                 case Failed: {
-                    logger.warn("Batch:{} Failed caused by '{}'", batch.getId(), info.getStateMessage());
-                    future.complete(new String[0]);
+                    future.completeExceptionally(new SalesforceDataStoreException(
+                            "Batch:" + batch.getId() + " Failed caused by '" + info.getStateMessage() + "'"));
                     break;
                 }
                 default: {
@@ -160,6 +162,7 @@ public class BulkUtil {
         } catch (final ExecutionException e) {
             if (ignoreError) {
                 logger.warn("Failed to get query results. JOB = {}, BATCH = {}", job, batch, e);
+                onIgnoredError.accept(e.getCause());
                 return Collections.emptyList();
             }
             throw new SalesforceDataStoreException("Failed to get query results.", e);

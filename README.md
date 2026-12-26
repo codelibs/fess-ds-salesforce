@@ -30,7 +30,7 @@ username=admin@example.com
 client_id=...
 private_key=...
 number_of_threads=1
-ignoreError=true
+ignore_error=true
 custom=FessObj,...
 FessObj.title=name
 FessObj.contents=name,body
@@ -47,10 +47,15 @@ FessObj.contents=name,body
 | *client_secret* | Consumer secret (required for `oauth_password` only) |
 | *security_token* | Security token (required for `oauth_password` only) |
 | *connection_timeout* | Connection timeout in milliseconds of each request to Salesforce (default: `20000`, `0`: no timeout) |
-| *read_timeout* | Read timeout in milliseconds of each request to Salesforce (default: `0`, no timeout). A timed out request skips that object or aborts the crawl. Documents not crawled again in that run are deleted as stale unless they have an expiry date. |
+| *read_timeout* | Read timeout in milliseconds of each request to Salesforce (default: `0`, no timeout). A timed out request skips that object or aborts the crawl; either way the crawl fails (see [Errors](#errors)). |
+| *ignore_error* | When `true` (default), a failed batch or batch status request costs only that object. When `false`, it stops the crawl at once. |
 | *custom* | Names of the Custom Objects that you created on the Salesforce (split by `,`). |
 | *${object_name}.title* | Field name of the Custom Objects that corresponds to titles of documents |
 | *${object_name}.contents* | Field names of the Custom Objects that correspond to contents of documents |
+
+### Errors
+
+If the records of an object cannot be read (a failed batch, a failed or timed out batch status request, unreadable results), a failure URL `SalesforceDataStore:<object name>` is recorded, the crawl goes on with the other objects, and it ends as failed. A failed request while creating a job or downloading its results stops the crawl, which also ends as failed. Fess then does not delete the documents of the previous crawls as stale; documents with an expiry date still expire on that date.
 
 ### Scripts
 
