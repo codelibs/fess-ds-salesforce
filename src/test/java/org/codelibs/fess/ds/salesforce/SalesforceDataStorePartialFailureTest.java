@@ -27,9 +27,17 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.codelibs.core.exception.InterruptedRuntimeException;
 import org.codelibs.fess.app.service.FailureUrlService;
 import org.codelibs.fess.crawler.filter.UrlFilter;
 import org.codelibs.fess.ds.callback.IndexUpdateCallback;
@@ -65,6 +73,9 @@ public class SalesforceDataStorePartialFailureTest extends UnitDsTestCase {
     private final List<String> failureUrls = new ArrayList<>();
 
     private final List<String> indexed = new CopyOnWriteArrayList<>();
+
+    /** Replaces the thread pool of the data store when set. */
+    private ExecutorService pool;
 
     @Override
     protected String prepareConfigFile() {
@@ -133,6 +144,60 @@ public class SalesforceDataStorePartialFailureTest extends UnitDsTestCase {
         assertEquals("the records read after the stop must not be indexed", List.of(), indexed);
     }
 
+    @Test
+    public void test_storeData_slowRecord_theCrawlWaitsForIt() throws Exception {
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicInteger waits = new AtomicInteger();
+        pool = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(1),
+                new ThreadPoolExecutor.CallerRunsPolicy()) {
+            @Override
+            protected void beforeExecute(final Thread thread, final Runnable task) {
+                try {
+                    release.await(30, TimeUnit.SECONDS);
+                } catch (final InterruptedException e) {
+                    thread.interrupt();
+                }
+            }
+
+            @Override
+            public boolean awaitTermination(final long timeout, final TimeUnit unit) throws InterruptedException {
+                // the first wait expires while the record is still being processed
+                if (waits.incrementAndGet() == 1) {
+                    return false;
+                }
+                release.countDown();
+                return super.awaitTermination(timeout, unit);
+            }
+        };
+
+        crawl(new FakeBulkConnection(), new DataStoreParams());
+
+        assertEquals(2, waits.get());
+        assertEquals(StandardObject.values().length + 1, indexed.size());
+    }
+
+    @Test
+    public void test_storeData_interruptedWhileWaiting_theCrawlFails() throws Exception {
+        final AtomicBoolean cancelled = new AtomicBoolean();
+        pool = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(1),
+                new ThreadPoolExecutor.CallerRunsPolicy()) {
+            @Override
+            public boolean awaitTermination(final long timeout, final TimeUnit unit) throws InterruptedException {
+                throw new InterruptedException();
+            }
+
+            @Override
+            public List<Runnable> shutdownNow() {
+                cancelled.set(true);
+                return super.shutdownNow();
+            }
+        };
+
+        assertThrows(InterruptedRuntimeException.class, () -> crawl(new FakeBulkConnection(), new DataStoreParams()));
+
+        assertTrue(cancelled.get());
+    }
+
     private void crawl(final FakeBulkConnection bulk, final DataStoreParams paramMap) {
         paramMap.put("custom", "Custom__c");
         paramMap.put("Custom__c.title", "Name");
@@ -147,6 +212,11 @@ public class SalesforceDataStorePartialFailureTest extends UnitDsTestCase {
             @Override
             protected SalesforceClient createClient(final DataStoreParams params) {
                 return newClient(params, bulk);
+            }
+
+            @Override
+            protected ExecutorService newFixedThreadPool(final int nThreads) {
+                return pool != null ? pool : super.newFixedThreadPool(nThreads);
             }
 
             @Override

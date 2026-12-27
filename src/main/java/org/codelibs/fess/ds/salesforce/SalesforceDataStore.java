@@ -133,7 +133,10 @@ public class SalesforceDataStore extends AbstractDataStore {
                 logger.debug("Shutting down thread executor.");
             }
             executorService.shutdown();
-            executorService.awaitTermination(60, TimeUnit.SECONDS);
+            // Fess removes old documents as soon as storeData returns, so wait for every record
+            while (!executorService.awaitTermination(60, TimeUnit.SECONDS)) {
+                logger.info("Waiting for the remaining records to be crawled.");
+            }
         } catch (final InterruptedException e) {
             throw new InterruptedRuntimeException(e);
         } finally {
