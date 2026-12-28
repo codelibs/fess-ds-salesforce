@@ -18,7 +18,7 @@
 		<relativePath />
 	</parent>
 	<properties>
-		<force.version>61.1.0</force.version>
+		<force.version>68.0.0</force.version>
 	</properties>
 	<build>
 		<plugins>
