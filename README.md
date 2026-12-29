@@ -53,6 +53,8 @@ FessObj.contents=name,body
 | *${object_name}.title* | Field name of the Custom Objects that corresponds to titles of documents |
 | *${object_name}.contents* | Field names of the Custom Objects that correspond to contents of documents |
 
+Field names are not case-sensitive. A field which is `null` or which a record does not have (for example a relationship field such as `Owner.Name`) is left empty.
+
 ### Authentication
 
 | auth_type | OAuth 2.0 flow | Required parameters |
