@@ -1,4 +1,4 @@
-auth_type=oauth_token
-username=
+auth_type=oauth_client_credentials
+base_url=https://MyDomainName.my.salesforce.com
 client_id=
-private_key=
+client_secret=
