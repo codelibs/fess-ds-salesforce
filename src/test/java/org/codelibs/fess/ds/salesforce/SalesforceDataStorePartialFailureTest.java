@@ -196,6 +196,12 @@ public class SalesforceDataStorePartialFailureTest extends UnitDsTestCase {
         assertThrows(InterruptedRuntimeException.class, () -> crawl(new FakeBulkConnection(), new DataStoreParams()));
 
         assertTrue(cancelled.get());
+        // shutdownNow does not wait, and a worker left running would report to the failure URL service of the next test
+        final long deadline = System.currentTimeMillis() + 30000L;
+        while (!pool.isTerminated() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10L);
+        }
+        assertTrue(pool.isTerminated());
     }
 
     @Test
