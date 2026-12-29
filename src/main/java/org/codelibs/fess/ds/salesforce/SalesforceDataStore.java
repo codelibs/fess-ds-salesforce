@@ -52,7 +52,7 @@ import org.codelibs.fess.util.ComponentUtil;
  * This class handles crawling and indexing of Salesforce objects including both
  * standard objects (Account, Case, User, etc.) and custom objects.
  *
- * <p>The data store supports various authentication methods (OAuth token, username/password)
+ * <p>The data store supports various authentication methods (OAuth client credentials, JWT token, username/password)
  * and provides parallel processing capabilities for efficient data retrieval from Salesforce APIs.</p>
  */
 public class SalesforceDataStore extends AbstractDataStore {

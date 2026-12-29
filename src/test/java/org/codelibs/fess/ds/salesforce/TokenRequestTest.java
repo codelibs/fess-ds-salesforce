@@ -37,12 +37,17 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.codelibs.curl.CurlRequest;
 import org.codelibs.fess.ds.salesforce.SalesforceClient.ConnectionProvider;
 import org.codelibs.fess.ds.salesforce.api.TokenResponse;
@@ -68,6 +73,7 @@ public class TokenRequestTest {
     private static final String[] SECRETS = { PASSWORD, SECURITY_TOKEN, CLIENT_SECRET };
 
     private HttpServer server;
+    private final AtomicInteger requestCount = new AtomicInteger();
     private final AtomicReference<String> requestMethod = new AtomicReference<>();
     private final AtomicReference<String> requestQuery = new AtomicReference<>();
     private final AtomicReference<String> requestContentType = new AtomicReference<>();
@@ -85,6 +91,7 @@ public class TokenRequestTest {
     void setUp() throws IOException {
         server = HttpServer.create(new java.net.InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/services/oauth2/token", exchange -> {
+            requestCount.incrementAndGet();
             requestMethod.set(exchange.getRequestMethod());
             requestQuery.set(exchange.getRequestURI().getRawQuery());
             requestContentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
@@ -208,6 +215,179 @@ public class TokenRequestTest {
         assertTrue(body.contains("client_id=" + CLIENT_ID), body);
         assertTrue(body.contains("client_secret=" + CLIENT_SECRET), body);
         assertNoSecrets(String.join("\n", curlLogs));
+    }
+
+    // ---- client credentials flow ----
+
+    private DataStoreParams clientCredentialsParams(final String baseUrl) {
+        final DataStoreParams params = new DataStoreParams();
+        if (baseUrl != null) {
+            params.put("base_url", baseUrl);
+        }
+        params.put("auth_type", "oauth_client_credentials");
+        params.put("client_id", CLIENT_ID);
+        params.put("client_secret", CLIENT_SECRET);
+        return params;
+    }
+
+    private String connectionData(final String accessToken) {
+        return "{\"access_token\":\"" + accessToken + "\",\"instance_url\":\"https://x.example.com\",\"id\":\"i\"}";
+    }
+
+    @Test
+    void clientCredentialsFlowSendsOnlyClientCredentialsInFormBody() {
+        responseBody = connectionData("tok");
+
+        new ConnectionProvider(clientCredentialsParams(baseUrl()));
+
+        assertEquals("POST", requestMethod.get());
+        assertNull(requestQuery.get(), "no credential may be in the query string");
+        assertTrue(requestContentType.get().startsWith("application/x-www-form-urlencoded"), requestContentType.get());
+        assertEquals("grant_type=client_credentials&client_id=" + CLIENT_ID + "&client_secret=" + CLIENT_SECRET, requestBody.get());
+        assertNoSecrets(String.join("\n", curlLogs));
+    }
+
+    @Test
+    void clientCredentialsFlowConnectsToTheInstanceWithTheIssuedToken() {
+        responseBody = connectionData("tok");
+
+        final ConnectionProvider provider = new ConnectionProvider(clientCredentialsParams(baseUrl()));
+
+        assertEquals("tok", provider.getBulkConnection().getConfig().getSessionId());
+        assertEquals("https://x.example.com/services/async/46.0", provider.getBulkConnection().getConfig().getRestEndpoint());
+        assertTrue(provider.getPartnerConnection().getConfig().getServiceEndpoint().startsWith("https://x.example.com/services/Soap/u/"));
+    }
+
+    @Test
+    void clientCredentialsTokenIsRefreshed() {
+        responseBody = connectionData("first");
+        final ConnectionProvider provider = new ConnectionProvider(clientCredentialsParams(baseUrl()));
+        responseBody = connectionData("second");
+
+        provider.expired();
+
+        assertEquals(2, requestCount.get());
+        assertEquals("second", provider.getPartnerConnection().getConfig().getSessionId());
+        assertEquals("second", provider.getBulkConnection().getConfig().getSessionId());
+    }
+
+    @Test
+    void passwordTokenIsNotRefreshed() {
+        responseBody = connectionData("first");
+        final ConnectionProvider provider = new ConnectionProvider(passwordParams(baseUrl()));
+
+        provider.expired();
+
+        assertEquals(1, requestCount.get());
+    }
+
+    @Test
+    void clientCredentialsFlowRequiresClientIdAndClientSecret() {
+        for (final String key : new String[] { "client_id", "client_secret" }) {
+            for (final String value : new String[] { null, "" }) {
+                final DataStoreParams params = clientCredentialsParams(baseUrl());
+                params.put(key, value);
+
+                final SalesforceDataStoreException e =
+                        assertThrows(SalesforceDataStoreException.class, () -> new ConnectionProvider(params));
+
+                assertTrue(e.getMessage().contains("client_id"), e.getMessage());
+                assertTrue(e.getMessage().contains("client_secret"), e.getMessage());
+                assertTrue(e.getMessage().contains("required"), e.getMessage());
+            }
+        }
+        assertEquals(0, requestCount.get());
+    }
+
+    @Test
+    void clientCredentialsFlowRequiresMyDomainUrl() {
+        // null means the default, which is https://login.salesforce.com
+        for (final String url : new String[] { null, "", "https://login.salesforce.com", "https://test.salesforce.com/",
+                "https://LOGIN.salesforce.com" }) {
+            final DataStoreParams params = clientCredentialsParams(url);
+            // nothing may leave this host even if the URL is accepted
+            params.put("proxy_host", server.getAddress().getAddress().getHostAddress());
+            params.put("proxy_port", Integer.toString(server.getAddress().getPort()));
+
+            final SalesforceDataStoreException e = assertThrows(SalesforceDataStoreException.class, () -> new ConnectionProvider(params));
+
+            assertTrue(e.getMessage().contains("base_url"), url + ": " + e.getMessage());
+            assertTrue(e.getMessage().contains("My Domain"), url + ": " + e.getMessage());
+        }
+        assertEquals(0, requestCount.get());
+    }
+
+    @Test
+    void clientCredentialsFlowReportsStatusAndErrorCode() {
+        responseStatus = 400;
+        responseBody = "{\"error\":\"invalid_grant\",\"error_description\":\"free text of the server\"}";
+
+        final SalesforceDataStoreException e =
+                assertThrows(SalesforceDataStoreException.class, () -> new ConnectionProvider(clientCredentialsParams(baseUrl())));
+
+        assertTrue(e.getMessage().contains("client credentials"), e.getMessage());
+        assertTrue(e.getMessage().contains("400"), e.getMessage());
+        assertTrue(e.getMessage().contains("invalid_grant"), e.getMessage());
+        assertFalse(e.getMessage().contains("free text"), e.getMessage());
+        assertNoSecrets(everythingLogged(e));
+    }
+
+    // ---- the retiring username-password flow is warned about ----
+
+    @Test
+    void passwordFlowWarnsAboutItsRetirementAndNamesTheReplacements() {
+        responseBody = connectionData("tok");
+
+        final List<String> warnings = captureWarnings(() -> new ConnectionProvider(passwordParams(baseUrl())));
+
+        assertEquals(1, warnings.size(), warnings.toString());
+        final String warning = warnings.get(0);
+        assertTrue(warning.contains("February 20, 2027"), warning);
+        assertTrue(warning.contains("auth_type=oauth_client_credentials"), warning);
+        assertTrue(warning.contains("auth_type=oauth_token"), warning);
+        assertNoSecrets(warning);
+    }
+
+    @Test
+    void passwordFlowWarnsEvenWhenSalesforceRefusesIt() {
+        responseStatus = 400;
+        responseBody = "{\"error\":\"invalid_grant\",\"error_description\":\"authentication failure\"}";
+
+        final List<String> warnings = captureWarnings(() -> connectionFailure(baseUrl()));
+
+        assertEquals(1, warnings.size(), warnings.toString());
+    }
+
+    @Test
+    void clientCredentialsFlowDoesNotWarn() {
+        responseBody = connectionData("tok");
+
+        final List<String> warnings = captureWarnings(() -> new ConnectionProvider(clientCredentialsParams(baseUrl())));
+
+        assertEquals(List.of(), warnings);
+    }
+
+    private static List<String> captureWarnings(final Runnable action) {
+        final List<String> messages = new ArrayList<>();
+        final org.apache.logging.log4j.core.Logger coreLogger =
+                (org.apache.logging.log4j.core.Logger) LogManager.getLogger(ConnectionProvider.class);
+        final AbstractAppender appender = new AbstractAppender("test-salesforce-warning-capture", null, null, false, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(final LogEvent event) {
+                if (org.apache.logging.log4j.Level.WARN.equals(event.getLevel())) {
+                    messages.add(event.getMessage().getFormattedMessage());
+                }
+            }
+        };
+        appender.start();
+        coreLogger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            coreLogger.removeAppender(appender);
+            appender.stop();
+        }
+        return messages;
     }
 
     // ---- credentials do not reach the exception message or the log ----

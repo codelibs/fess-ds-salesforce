@@ -80,6 +80,15 @@ public class SalesforceCredentialLogTest extends UnitDsTestCase {
 
     @Test
     public void test_connecting_doesNotLogTheSessionId() throws Exception {
+        assertConnectingDoesNotLogSecrets("oauth_password");
+    }
+
+    @Test
+    public void test_connecting_withClientCredentials_doesNotLogSecrets() throws Exception {
+        assertConnectingDoesNotLogSecrets("oauth_client_credentials");
+    }
+
+    private void assertConnectingDoesNotLogSecrets(final String authType) throws Exception {
         final HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         final String baseUrl = "http://" + server.getAddress().getAddress().getHostAddress() + ":" + server.getAddress().getPort();
         server.createContext("/services/oauth2/token", exchange -> {
@@ -94,7 +103,7 @@ public class SalesforceCredentialLogTest extends UnitDsTestCase {
         try {
             final DataStoreParams paramMap = credentialParams();
             paramMap.put("base_url", baseUrl);
-            paramMap.put("auth_type", "oauth_password");
+            paramMap.put("auth_type", authType);
 
             final List<String> messages = captureAll(ConnectionProvider.class, () -> new ConnectionProvider(paramMap));
 
