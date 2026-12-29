@@ -80,6 +80,8 @@ public class SalesforceClient implements Closeable {
     protected static final int HTTP_OK = 200;
     /** The form of an OAuth error code such as invalid_grant. */
     protected static final Pattern ERROR_CODE_PATTERN = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
+    /** The generic login URLs of Salesforce, which do not accept the client credentials flow. */
+    protected static final Pattern LOGIN_URL_PATTERN = Pattern.compile("(?i)https?://(login|test)\\.salesforce\\.com(:\\d+)?(/.*)?");
 
     /** Default Salesforce login URL. */
     protected static final String BASE_URL = "https://login.salesforce.com";
@@ -140,6 +142,8 @@ public class SalesforceClient implements Closeable {
     protected static final String OAUTH_TOKEN = "oauth_token";
     /** Value for OAuth password-based authentication. */
     protected static final String OAUTH_PASS = "oauth_password";
+    /** Value for OAuth client credentials authentication. */
+    protected static final String OAUTH_CLIENT_CREDENTIALS = "oauth_client_credentials";
 
     /** The data store parameters. */
     protected final DataStoreParams paramMap;
@@ -398,7 +402,7 @@ public class SalesforceClient implements Closeable {
 
         @Override
         public void expired() {
-            if (OAUTH_TOKEN.equals(authType)) {
+            if (OAUTH_TOKEN.equals(authType) || OAUTH_CLIENT_CREDENTIALS.equals(authType)) {
                 refreshConnection();
             }
         }
@@ -448,10 +452,30 @@ public class SalesforceClient implements Closeable {
                             "parameters '" + USERNAME_PARAM + "', '" + PASS_PARAM + "', '" + SECURITY_TOKEN_PARAM + "', '" + CLIENT_ID_PARAM
                                     + "', '" + CLIENT_SECRET_PARAM + "' required for password authentication.");
                 }
+                logger.warn(
+                        "{}={} uses the OAuth 2.0 username-password flow, which Salesforce retires for connected apps on"
+                                + " February 20, 2027. Use {}={} or {}={} instead.",
+                        AUTH_TYPE_PARAM, OAUTH_PASS, AUTH_TYPE_PARAM, OAUTH_CLIENT_CREDENTIALS, AUTH_TYPE_PARAM, OAUTH_TOKEN);
                 try {
                     return getConnectionByPass();
                 } catch (final ConnectionException e) {
                     throw new SalesforceDataStoreException("Failed to get connection by password authentication.", e);
+                }
+            }
+            case OAUTH_CLIENT_CREDENTIALS: {
+                if (StringUtil.isBlank(clientId) || StringUtil.isBlank(clientSecret)) {
+                    throw new SalesforceDataStoreException("parameters '" + CLIENT_ID_PARAM + "', '" + CLIENT_SECRET_PARAM
+                            + "' required for client credentials authentication.");
+                }
+                if (StringUtil.isBlank(baseUrl) || LOGIN_URL_PATTERN.matcher(baseUrl).matches()) {
+                    throw new SalesforceDataStoreException("parameter '" + BASE_URL_PARAM + "' must be the My Domain URL of the org for"
+                            + " client credentials authentication. https://login.salesforce.com and https://test.salesforce.com"
+                            + " are not supported.");
+                }
+                try {
+                    return getConnectionByClientCredentials();
+                } catch (final ConnectionException e) {
+                    throw new SalesforceDataStoreException("Failed to get connection by client credentials authentication.", e);
                 }
             }
             default: {
@@ -502,6 +526,18 @@ public class SalesforceClient implements Closeable {
          */
         protected PartnerConnection getConnectionByPass() throws ConnectionException {
             final TokenResponse response = getTokenResponseByPass();
+            final ConnectorConfig config = createConnectorConfig(response);
+            return Connector.newConnection(config);
+        }
+
+        /**
+         * Establishes a Partner API connection using OAuth Client Credentials Flow.
+         *
+         * @return The established PartnerConnection.
+         * @throws ConnectionException If a connection error occurs.
+         */
+        protected PartnerConnection getConnectionByClientCredentials() throws ConnectionException {
+            final TokenResponse response = getTokenResponseByClientCredentials();
             final ConnectorConfig config = createConnectorConfig(response);
             return Connector.newConnection(config);
         }
@@ -631,16 +667,37 @@ public class SalesforceClient implements Closeable {
          * @return The token response.
          */
         protected TokenResponse getTokenResponseByPass() {
+            return requestToken("password", "grant_type", "password", "username", username, "password", pass + securityToken, "client_id",
+                    clientId, "client_secret", clientSecret);
+        }
+
+        /**
+         * Retrieves a token response using the OAuth Client Credentials Flow.
+         *
+         * @return The token response.
+         */
+        protected TokenResponse getTokenResponseByClientCredentials() {
+            return requestToken("client credentials", "grant_type", "client_credentials", "client_id", clientId, "client_secret",
+                    clientSecret);
+        }
+
+        /**
+         * Sends a token request. A failure reports the HTTP status and the error code only.
+         *
+         * @param authentication The name of the authentication used in messages.
+         * @param keyValues The parameter names and values, alternating.
+         * @return The token response.
+         */
+        private TokenResponse requestToken(final String authentication, final String... keyValues) {
             try {
-                final CurlRequest request = createTokenRequest("grant_type", "password", "username", username, "password",
-                        pass + securityToken, "client_id", clientId, "client_secret", clientSecret);
+                final CurlRequest request = createTokenRequest(keyValues);
                 if (proxy != null) {
                     request.proxy(proxy);
                 }
                 final CurlResponse response = request.execute();
                 if (response.getHttpStatusCode() != HTTP_OK) {
-                    throw new SalesforceDataStoreException("Failed to get token response by password authentication. HTTP status: "
-                            + response.getHttpStatusCode() + getErrorCode(response));
+                    throw new SalesforceDataStoreException("Failed to get token response by " + authentication
+                            + " authentication. HTTP status: " + response.getHttpStatusCode() + getErrorCode(response));
                 }
                 return parseTokenResponse(response.getContentAsStream());
             } catch (final CurlException | IOException e) {

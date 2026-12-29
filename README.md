@@ -24,11 +24,10 @@ manually:
 ### Parameters
 
 ```
-base_url=https://login.salesforce.com
-auth_type=oauth_token
-username=admin@example.com
+base_url=https://MyDomainName.my.salesforce.com
+auth_type=oauth_client_credentials
 client_id=...
-private_key=...
+client_secret=...
 number_of_threads=1
 ignore_error=true
 custom=FessObj,...
@@ -38,14 +37,15 @@ FessObj.contents=name,body
 
 | Key | Value |
 | --- | --- |
-| *base_url* | URL of the Salesforce server (eg: `https://test.salesforce.com`) |
-| *username* | Username |
-| *auth_type* | `oauth_token` or `oauth_password` (if you choose `oauth_password`, you have to set `password`, `client_secret` and `security_token`) |
+| *base_url* | URL of the Salesforce server (default: `https://login.salesforce.com`; `https://test.salesforce.com` for a sandbox). `oauth_client_credentials` requires the My Domain URL of the org. |
+| *auth_type* | `oauth_client_credentials`, `oauth_token` or `oauth_password` (see [Authentication](#authentication)) |
 | *client_id* | Consumer key |
+| *client_secret* | Consumer secret (required for `oauth_client_credentials` and `oauth_password`) |
+| *username* | Username (required for `oauth_token` and `oauth_password`) |
 | *private_key* | Private key (required for `oauth_token` only) |
 | *password* | Password (required for `oauth_password` only) |
-| *client_secret* | Consumer secret (required for `oauth_password` only) |
 | *security_token* | Security token (required for `oauth_password` only) |
+| *refresh_token_interval* | Interval in seconds at which `oauth_client_credentials` and `oauth_token` get a new access token (default: `3540`). Keep it shorter than the session timeout of the app in Salesforce. |
 | *connection_timeout* | Connection timeout in milliseconds of each request to Salesforce (default: `20000`, `0`: no timeout) |
 | *read_timeout* | Read timeout in milliseconds of each request to Salesforce (default: `0`, no timeout). A timed out request skips that object or aborts the crawl; either way the crawl fails (see [Errors](#errors)). |
 | *ignore_error* | When `true` (default), a failed batch or batch status request costs only that object. When `false`, it stops the crawl at once. |
@@ -55,9 +55,25 @@ FessObj.contents=name,body
 
 Field names are not case-sensitive. A field which is `null` or which a record does not have (for example a relationship field such as `Owner.Name`) is left empty.
 
+### Authentication
+
+| auth_type | OAuth 2.0 flow | Required parameters |
+| --- | --- | --- |
+| `oauth_client_credentials` | Client credentials | *base_url*, *client_id*, *client_secret* |
+| `oauth_token` | JWT bearer | *username*, *client_id*, *private_key* |
+| `oauth_password` | Username-password (being retired) | *username*, *password*, *security_token*, *client_id*, *client_secret* |
+
+For `oauth_client_credentials`:
+
+1. In Salesforce, create an external client app (or use an existing connected app), add the OAuth scope `api` and enable the client credentials flow.
+2. Set the user that the flow runs as ("Run As"). The crawl reads Salesforce as this user, so give it access to the objects to be indexed and nothing more.
+3. Set *base_url* to the My Domain URL of the org (Setup > My Domain). `https://login.salesforce.com` and `https://test.salesforce.com` are not supported by this flow.
+
+Salesforce [retires the username-password flow](https://help.salesforce.com/s/articleView?id=005461279&type=1) for connected apps on February 20, 2027, and external client apps do not support it. Move from `oauth_password` to `oauth_client_credentials` or `oauth_token`.
+
 ### Errors
 
-If the records of an object cannot be read (a failed batch, a failed or timed out batch status request, unreadable results), a failure URL `SalesforceDataStore:<object name>` is recorded, the crawl goes on with the other objects, and it ends as failed. A failed request while creating a job or downloading its results stops the crawl, which also ends as failed. Fess then does not delete the documents of the previous crawls as stale; documents with an expiry date still expire on that date.
+If the records of an object cannot be read (a failed or not processed batch, a failed or timed out batch status request, unreadable results), a failure URL `SalesforceDataStore:<object name>` is recorded, the crawl goes on with the other objects, and it ends as failed. A failed request while creating a job or downloading its results stops the crawl, which also ends as failed. Fess then does not delete the documents of the previous crawls as stale; documents with an expiry date still expire on that date.
 
 ### Scripts
 
@@ -82,3 +98,5 @@ url=object.url
 | *object.last_modified* | The last time the Salesforce object was modified. |
 | *object.url* | The URL of the Salesforce object  |
 | *object.thumbnail* | The thumbnail URL of the Salesforce object |
+
+Scripts can also read the data store parameters, except `password`, `security_token`, `client_secret` and `private_key`.

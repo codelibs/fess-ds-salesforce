@@ -80,6 +80,15 @@ public class SalesforceCredentialLogTest extends UnitDsTestCase {
 
     @Test
     public void test_connecting_doesNotLogTheSessionId() throws Exception {
+        assertConnectingDoesNotLogSecrets("oauth_password");
+    }
+
+    @Test
+    public void test_connecting_withClientCredentials_doesNotLogSecrets() throws Exception {
+        assertConnectingDoesNotLogSecrets("oauth_client_credentials");
+    }
+
+    private void assertConnectingDoesNotLogSecrets(final String authType) throws Exception {
         final HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         final String baseUrl = "http://" + server.getAddress().getAddress().getHostAddress() + ":" + server.getAddress().getPort();
         server.createContext("/services/oauth2/token", exchange -> {
@@ -94,7 +103,7 @@ public class SalesforceCredentialLogTest extends UnitDsTestCase {
         try {
             final DataStoreParams paramMap = credentialParams();
             paramMap.put("base_url", baseUrl);
-            paramMap.put("auth_type", "oauth_password");
+            paramMap.put("auth_type", authType);
 
             final List<String> messages = captureAll(ConnectionProvider.class, () -> new ConnectionProvider(paramMap));
 
@@ -145,6 +154,31 @@ public class SalesforceCredentialLogTest extends UnitDsTestCase {
         assertNoSecrets(messages);
         assertTrue("the other parameters and the record must stay in the diagnostics: " + messages,
                 messages.stream().anyMatch(m -> m.startsWith("resultMap: ") && m.contains("user@example.com") && m.contains("RecordName")));
+    }
+
+    @Test
+    public void test_processSearchData_withholdsCredentialsFromScripts() throws Exception {
+        final SalesforceClient client = new ObjenesisStd().newInstance(SalesforceClient.class);
+        final Field field = SalesforceClient.class.getDeclaredField("instanceUrl");
+        field.setAccessible(true);
+        field.set(client, "https://example.my.salesforce.com");
+        final String json = "{\"Id\":\"001A\",\"Name\":\"RecordName\",\"CreatedDate\":1,\"LastModifiedDate\":2}";
+        final SearchData data = new SearchData("Account", new ObjectMapper().readTree(json), new SearchLayout("Name", null, null, null));
+        final List<Map<String, Object>> stored = new ArrayList<>();
+        // a script which names a variable gets its value
+        final SalesforceDataStore store = new SalesforceDataStore() {
+            @Override
+            protected Object convertValue(final String scriptType, final String template, final Map<String, Object> resultMap) {
+                return resultMap.get(template);
+            }
+        };
+        final Map<String, String> scriptMap = new HashMap<>();
+        List.of("username", "password", "security_token", "client_secret", "private_key").forEach(name -> scriptMap.put(name, name));
+
+        store.processSearchData(new DataConfig(), new TestCallback(stored::add), new HashMap<>(), credentialParams(), scriptMap,
+                new HashMap<>(), data, client);
+
+        assertEquals(List.of(Map.of("username", "user@example.com")), stored);
     }
 
     private static DataStoreParams credentialParams() {

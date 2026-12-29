@@ -198,6 +198,31 @@ public class SalesforceDataStorePartialFailureTest extends UnitDsTestCase {
         assertTrue(cancelled.get());
     }
 
+    @Test
+    public void test_storeData_notProcessedBatch_failsTheObject() throws Exception {
+        final FakeBulkConnection bulk = new FakeBulkConnection();
+        bulk.notProcessedBatch = "Account";
+
+        // a batch which is polled forever must not hang the test run
+        final Thread thread = new Thread(() -> {
+            try {
+                Thread.sleep(30000);
+                bulk.notProcessedBatch = null;
+            } catch (final InterruptedException e) {
+                // the crawl ended
+            }
+        });
+        thread.setDaemon(true);
+        thread.start();
+        try {
+            assertThrows(DataStoreException.class, () -> crawl(bulk, new DataStoreParams()));
+        } finally {
+            thread.interrupt();
+        }
+
+        assertEquals(List.of("SalesforceDataStore:Account"), failureUrls);
+    }
+
     private void crawl(final FakeBulkConnection bulk, final DataStoreParams paramMap) {
         paramMap.put("custom", "Custom__c");
         paramMap.put("Custom__c.title", "Name");
@@ -274,6 +299,7 @@ public class SalesforceDataStorePartialFailureTest extends UnitDsTestCase {
     private static class FakeBulkConnection extends BulkConnection {
         String failedBatch;
         String unreachableBatch;
+        volatile String notProcessedBatch;
         String brokenResult;
         boolean stopOnResult;
         Runnable stop;
@@ -320,6 +346,10 @@ public class SalesforceDataStorePartialFailureTest extends UnitDsTestCase {
             }
             final BatchInfo batch = new BatchInfo();
             batch.setId(batchId);
+            if (batchId.equals(notProcessedBatch)) {
+                batch.setState(BatchStateEnum.NotProcessed);
+                return batch;
+            }
             batch.setState(batchId.equals(failedBatch) ? BatchStateEnum.Failed : BatchStateEnum.Completed);
             return batch;
         }
