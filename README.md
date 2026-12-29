@@ -80,3 +80,5 @@ url=object.url
 | *object.last_modified* | The last time the Salesforce object was modified. |
 | *object.url* | The URL of the Salesforce object  |
 | *object.thumbnail* | The thumbnail URL of the Salesforce object |
+
+Scripts can also read the data store parameters, except `password`, `security_token`, `client_secret` and `private_key`.
