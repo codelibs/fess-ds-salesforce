@@ -59,9 +59,11 @@ Field names are not case-sensitive. A field which is `null` or which a record do
 
 | auth_type | OAuth 2.0 flow | Required parameters |
 | --- | --- | --- |
-| `oauth_client_credentials` | Client credentials | *base_url*, *client_id*, *client_secret* |
+| `oauth_client_credentials` (Experimental) | Client credentials | *base_url*, *client_id*, *client_secret* |
 | `oauth_token` | JWT bearer | *username*, *client_id*, *private_key* |
 | `oauth_password` | Username-password (being retired) | *username*, *password*, *security_token*, *client_id*, *client_secret* |
+
+`oauth_client_credentials` is experimental: it has not been verified with a Salesforce org.
 
 For `oauth_client_credentials`:
 
