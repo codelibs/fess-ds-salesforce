@@ -18,7 +18,6 @@ package org.codelibs.fess.ds.salesforce;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -76,6 +75,10 @@ public class SalesforceDataStore extends AbstractDataStore {
     protected static final String URL_FILTER = "url_filter";
     /** Parameter key for the number of threads. */
     protected static final String NUMBER_OF_THREADS = "number_of_threads";
+
+    /** Parameter keys withheld from crawl scripts. */
+    protected static final Set<String> SECRET_PARAMS = Set.of(SalesforceClient.PASS_PARAM, SalesforceClient.SECURITY_TOKEN_PARAM,
+            SalesforceClient.PRIVATE_KEY_PARAM, SalesforceClient.CLIENT_SECRET_PARAM);
 
     // scripts
     /** Script variable for the SObject data. */
@@ -292,7 +295,7 @@ public class SalesforceDataStore extends AbstractDataStore {
 
             logger.info("Crawling URL: {}", url);
 
-            final Map<String, Object> resultMap = new LinkedHashMap<>(paramMap.asMap());
+            final Map<String, Object> resultMap = newResultMap(paramMap);
             final Map<String, Object> objectMap = new HashMap<>();
 
             objectMap.put(OBJECT_ID, data.getId());
@@ -310,12 +313,7 @@ public class SalesforceDataStore extends AbstractDataStore {
             crawlerStatsHelper.record(statsKey, StatsAction.PREPARED);
 
             if (logger.isDebugEnabled()) {
-                // the parameters of the data store, which resultMap starts from, hold the credentials
-                final Map<String, Object> loggedMap = new LinkedHashMap<>(resultMap);
-                loggedMap.keySet()
-                        .removeAll(List.of(SalesforceClient.PASS_PARAM, SalesforceClient.SECURITY_TOKEN_PARAM,
-                                SalesforceClient.PRIVATE_KEY_PARAM, SalesforceClient.CLIENT_SECRET_PARAM));
-                logger.debug("resultMap: {}", loggedMap);
+                logger.debug("resultMap: {}", resultMap);
             }
 
             final String scriptType = getScriptType(paramMap);
@@ -368,6 +366,19 @@ public class SalesforceDataStore extends AbstractDataStore {
         } finally {
             crawlerStatsHelper.done(statsKey);
         }
+    }
+
+    /**
+     * Builds the map exposed to crawl scripts from the parameters, withholding {@link #SECRET_PARAMS}. A script which
+     * names a parameter gets its value, so a copied credential could be indexed.
+     *
+     * @param paramMap The data store parameters.
+     * @return A new map.
+     */
+    protected Map<String, Object> newResultMap(final DataStoreParams paramMap) {
+        final Map<String, Object> resultMap = new LinkedHashMap<>(paramMap.asMap());
+        resultMap.keySet().removeAll(SECRET_PARAMS);
+        return resultMap;
     }
 
 }

@@ -156,6 +156,31 @@ public class SalesforceCredentialLogTest extends UnitDsTestCase {
                 messages.stream().anyMatch(m -> m.startsWith("resultMap: ") && m.contains("user@example.com") && m.contains("RecordName")));
     }
 
+    @Test
+    public void test_processSearchData_withholdsCredentialsFromScripts() throws Exception {
+        final SalesforceClient client = new ObjenesisStd().newInstance(SalesforceClient.class);
+        final Field field = SalesforceClient.class.getDeclaredField("instanceUrl");
+        field.setAccessible(true);
+        field.set(client, "https://example.my.salesforce.com");
+        final String json = "{\"Id\":\"001A\",\"Name\":\"RecordName\",\"CreatedDate\":1,\"LastModifiedDate\":2}";
+        final SearchData data = new SearchData("Account", new ObjectMapper().readTree(json), new SearchLayout("Name", null, null, null));
+        final List<Map<String, Object>> stored = new ArrayList<>();
+        // a script which names a variable gets its value
+        final SalesforceDataStore store = new SalesforceDataStore() {
+            @Override
+            protected Object convertValue(final String scriptType, final String template, final Map<String, Object> resultMap) {
+                return resultMap.get(template);
+            }
+        };
+        final Map<String, String> scriptMap = new HashMap<>();
+        List.of("username", "password", "security_token", "client_secret", "private_key").forEach(name -> scriptMap.put(name, name));
+
+        store.processSearchData(new DataConfig(), new TestCallback(stored::add), new HashMap<>(), credentialParams(), scriptMap,
+                new HashMap<>(), data, client);
+
+        assertEquals(List.of(Map.of("username", "user@example.com")), stored);
+    }
+
     private static DataStoreParams credentialParams() {
         final DataStoreParams paramMap = new DataStoreParams();
         paramMap.put("username", "user@example.com");
