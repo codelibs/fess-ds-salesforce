@@ -132,9 +132,11 @@ public class BulkUtil {
                     future.complete(queryResults.getResult());
                     break;
                 }
-                case Failed: {
+                case Failed:
+                case NotProcessed: {
+                    // neither state changes any more
                     future.completeExceptionally(new SalesforceDataStoreException(
-                            "Batch:" + batch.getId() + " Failed caused by '" + info.getStateMessage() + "'"));
+                            "Batch:" + batch.getId() + " " + info.getState() + " caused by '" + info.getStateMessage() + "'"));
                     break;
                 }
                 default: {

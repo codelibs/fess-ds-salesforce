@@ -71,7 +71,7 @@ Salesforce [retires the username-password flow](https://help.salesforce.com/s/ar
 
 ### Errors
 
-If the records of an object cannot be read (a failed batch, a failed or timed out batch status request, unreadable results), a failure URL `SalesforceDataStore:<object name>` is recorded, the crawl goes on with the other objects, and it ends as failed. A failed request while creating a job or downloading its results stops the crawl, which also ends as failed. Fess then does not delete the documents of the previous crawls as stale; documents with an expiry date still expire on that date.
+If the records of an object cannot be read (a failed or not processed batch, a failed or timed out batch status request, unreadable results), a failure URL `SalesforceDataStore:<object name>` is recorded, the crawl goes on with the other objects, and it ends as failed. A failed request while creating a job or downloading its results stops the crawl, which also ends as failed. Fess then does not delete the documents of the previous crawls as stale; documents with an expiry date still expire on that date.
 
 ### Scripts
 
