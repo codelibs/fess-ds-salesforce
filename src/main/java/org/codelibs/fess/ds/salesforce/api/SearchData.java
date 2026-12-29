@@ -16,6 +16,8 @@
 package org.codelibs.fess.ds.salesforce.api;
 
 import java.util.Date;
+import java.util.Iterator;
+import java.util.List;
 import java.util.stream.Collectors;
 
 import org.codelibs.core.lang.StringUtil;
@@ -53,36 +55,37 @@ public class SearchData {
     public SearchData(final String type, final JsonNode node, final SearchLayout obj) {
         this.type = type;
         this.id = node.get(obj.getId()).asText();
-        if (node.get(obj.getTitle()) != null) {
-            title = node.get(obj.getTitle()).asText();
-        } else {
-            title = StringUtil.EMPTY;
-        }
-        if (obj.getContents() != null) {
-            this.content = obj.getContents()
-                    .stream()
-                    .filter(o -> !node.get(o).isNull())
-                    .map(o -> node.get(o).asText())
-                    .collect(Collectors.joining("\n"));
-        } else {
-            this.content = StringUtil.EMPTY;
-        }
-        if (obj.getDescriptions() != null) {
-            this.description = obj.getDescriptions()
-                    .stream()
-                    .filter(o -> !node.get(o).isNull())
-                    .map(o -> node.get(o).asText())
-                    .collect(Collectors.joining("\n"));
-        } else {
-            this.description = StringUtil.EMPTY;
-        }
+        this.title = getValue(node, obj.getTitle());
+        this.content = joinValues(node, obj.getContents());
+        this.description = joinValues(node, obj.getDescriptions());
         this.created = new Date(node.get(obj.getCreated()).asLong());
         this.lastModified = new Date(node.get(obj.getLastModified()).asLong());
-        if (obj.getThumbnail() != null && node.get(obj.getThumbnail()) != null) {
-            this.thumbnail = node.get(obj.getThumbnail()).asText();
-        } else {
-            this.thumbnail = StringUtil.EMPTY;
+        this.thumbnail = getValue(node, obj.getThumbnail());
+    }
+
+    private static String joinValues(final JsonNode node, final List<String> names) {
+        if (names == null) {
+            return StringUtil.EMPTY;
         }
+        return names.stream().map(name -> getValue(node, name)).filter(StringUtil::isNotEmpty).collect(Collectors.joining("\n"));
+    }
+
+    /**
+     * Returns the value of a field, or an empty string if it is null or not in the record. SOQL field names are not
+     * case-sensitive, and the record names its fields as the object defines them, not as they were configured.
+     */
+    private static String getValue(final JsonNode node, final String name) {
+        if (name == null) {
+            return StringUtil.EMPTY;
+        }
+        JsonNode value = node.get(name);
+        for (final Iterator<String> names = node.fieldNames(); value == null && names.hasNext();) {
+            final String fieldName = names.next();
+            if (fieldName.equalsIgnoreCase(name)) {
+                value = node.get(fieldName);
+            }
+        }
+        return value == null || value.isNull() ? StringUtil.EMPTY : value.asText();
     }
 
     /**

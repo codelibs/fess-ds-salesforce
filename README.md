@@ -53,6 +53,8 @@ FessObj.contents=name,body
 | *${object_name}.title* | Field name of the Custom Objects that corresponds to titles of documents |
 | *${object_name}.contents* | Field names of the Custom Objects that correspond to contents of documents |
 
+Field names are not case-sensitive. A field which is `null` or which a record does not have (for example a relationship field such as `Owner.Name`) is left empty.
+
 ### Errors
 
 If the records of an object cannot be read (a failed batch, a failed or timed out batch status request, unreadable results), a failure URL `SalesforceDataStore:<object name>` is recorded, the crawl goes on with the other objects, and it ends as failed. A failed request while creating a job or downloading its results stops the crawl, which also ends as failed. Fess then does not delete the documents of the previous crawls as stale; documents with an expiry date still expire on that date.
